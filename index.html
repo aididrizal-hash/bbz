@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Baked by Zatil</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="Run Zatil's pastel cafe: bake, brew, serve and grow a dream team in a tiny 3D diorama.">
+<meta name="theme-color" content="#F8C8DC">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Baked by Zatil">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./assets/icon-180.png">
+<link rel="icon" type="image/png" href="./assets/icon-192.png">
+<link rel="stylesheet" href="./styles.css">
+<link rel="modulepreload" href="./menuData.js">
+<link rel="modulepreload" href="./upgrades.js">
+<link rel="modulepreload" href="./trophies.js">
+<link rel="modulepreload" href="./openerItems.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js" crossorigin>
+</head>
+<body data-mode="enter">
+<div id="dusk" aria-hidden="true"></div>
+<canvas id="scene" aria-label="3D view of the cafe"></canvas>
+<div id="tags"></div>
+<div id="bubbles"></div>
+<div id="floats" aria-hidden="true"></div>
+
+<header id="hud" hidden>
+  <div class="pill"><b id="dayNo">Day 1</b><span id="starNo"></span></div>
+  <div id="clockWrap" class="pill clock" hidden><b id="clock">3:00</b><span class="cbar"><i id="clockBar"></i></span></div>
+  <div class="pill cash"><b id="cash"></b></div>
+  <button id="pauseBtn" class="round" data-act="pause" aria-label="Settings"></button>
+</header>
+<p id="coach" hidden></p>
+<p id="combo" hidden></p>
+
+<div id="tickets" hidden aria-label="Orders to prepare"></div>
+<section id="prep" hidden aria-label="Prepare the order"></section>
+<button id="reopen" class="cta" data-act="peek" hidden>Open morning menu</button>
+
+<nav id="dock" hidden aria-label="Service controls">
+  <button id="goCounter" data-act="go:counter"><span id="goCounterI"></span>Counter<b id="readyNo"></b></button>
+  <div class="tray"><img src="./assets/zatil-face.jpg" alt="Zatil" width="52" height="52"><div id="traySlots" aria-label="Tray"></div></div>
+  <button id="goSink" data-act="go:sink"><span id="goSinkI"></span>Dishes<b id="dirtyNo"></b></button>
+  <button id="viewBtn" class="round" data-act="view" aria-label="Toggle zoom"></button>
+</nav>
+
+<section id="sheet" aria-label="Morning prep" inert>
+  <button id="grab" data-act="peek" aria-label="Hide the morning menu"></button>
+  <div id="tabs" role="tablist">
+    <button role="tab" data-act="tab:prep">Menu</button>
+    <button role="tab" data-act="tab:skills">Team<i id="skillDot" hidden></i></button>
+    <button role="tab" data-act="tab:up">Upgrades</button>
+    <button role="tab" data-act="tab:trophies">Trophies</button>
+  </div>
+  <div id="sheetTop"></div>
+  <div id="sheetBody"></div>
+  <div id="sheetFoot"></div>
+</section>
+
+<div id="modal" hidden><div id="modalCard" class="card" role="dialog" aria-modal="true"></div></div>
+<div id="toast" role="status"></div>
+<div id="snack" role="status"></div>
+
+<main id="enter">
+  <div class="drip" aria-hidden="true"></div>
+  <h1>Baked by Zatil</h1>
+  <div id="hero"></div>
+  <div class="go"><button id="enterBtn" class="cta" data-act="enter" disabled>Warming the ovens…</button><button id="installBtn" class="btn" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 19.500h14"/></svg>Install on this iPhone</button><p id="enterNote"></p></div>
+</main>
+<noscript>This game needs JavaScript turned on.</noscript>
+<script type="module" src="./opener.js"></script>
+<script type="module" src="./install.js"></script>
+<script type="module" src="./game.js"></script>
+</body>
+</html>
