@@ -9,6 +9,7 @@
 import { MENU, BY_ID, INGREDIENTS, CATEGORIES, CURRENCY, PLATE, STARTER_MIX, ZATIL_PICKS } from './menuData.js';
 import { opener } from './opener.js';
 import { TROPHIES as ACH, CARDS, STAR_PAY } from './trophies.js';
+import { DECOS, CATS, dress, pendant, jukebox, makeCat } from './decor.js';
 import { TIERS, PERKS, PERK_COST, PERK_EVERY, PERK_TIME, LEVELS, VENUES, GRADES, MACHINES, FX_TEXT } from './upgrades.js';
 
 /* ============================== 1. BOOT & HELPERS ============================== */
@@ -46,6 +47,7 @@ const V3 = THREE.Vector3;
 /* Collects coloured primitives and merges them into one vertex-coloured mesh, so
  * a whole cafe wall or a full plate of food costs a single draw call. */
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
+let TINT = null; // colour swaps for the current deco, only set while the room is being built
 class Build {
   constructor() { this.p = []; this.n = []; this.c = []; }
   add(geo, color, x = 0, y = 0, z = 0, o = {}) {
@@ -54,6 +56,7 @@ class Build {
     const r = o.r || [0, 0, 0];
     _m.compose(new V3(x, y, z), _q.setFromEuler(_e.set(r[0], r[1], r[2])), new V3(...s));
     g.applyMatrix4(_m);
+    if (TINT && TINT[color]) color = TINT[color];
     if (!o.smooth) g.computeVertexNormals();
     const col = new THREE.Color(color), P = g.attributes.position.array, N = g.attributes.normal.array;
     for (let i = 0; i < P.length; i += 9) {
@@ -407,6 +410,7 @@ function makePerson(o) {
     for (let i = 0; i < 15; i++) { const a = -1.5 + i * 0.214, y = -0.05 - Math.cos(a) * 0.135; head.add(ico(0.046, 1), hc, Math.sin(a) * 0.226, y, Math.cos(a) * 0.17, { jit: 0.06 }); if (i > 2 && i < 12) head.add(ico(0.06, 1), hc, Math.sin(a) * 0.16, y - 0.045, Math.cos(a) * 0.135, { jit: 0.06 }); }
     [-1, 1].forEach((s) => head.add(sph(0.036, 7, 5), hc, s * 0.034, -0.068, 0.234, { s: [1.1, 0.34, 0.5], r: [0, 0, s * -0.25] }));
   }
+  if (o.crown) { head.add(cyl(0.17, 0.15, 0.08, 12, true), '#F2BE3A', 0, 0.3, -0.03); for (let i = 0; i < 6; i++) { const a = i * TAU / 6; head.add(cone(0.045, 0.1, 5), '#F2BE3A', Math.sin(a) * 0.16, 0.38, Math.cos(a) * 0.16 - 0.03); head.add(ico(0.02), '#FF5F8F', Math.sin(a) * 0.165, 0.305, Math.cos(a) * 0.165 - 0.03); } }
   if (o.flower) flower(head, 0.2, 0.2, 0.12, 2.2, '#FFC3D8');
   if (o.necklace) body.add(tor(0.08, 0.009, 5, 14), '#E8B84A', 0, 0.9, 0.02, { r: [H - 0.3, 0, 0] });
   // legs (pivot at hip) and arms (pivot at shoulder)
@@ -432,6 +436,7 @@ const LOOKS = {
   haikal: { skin: '#EBBE96', hair: '#2B2024', top: '#FFC4D6', bottom: '#5E5A78', longSleeve: true, collar: true, glasses: '#2B2430', apron: '#FFF6EE', trim: '#F29BB8', half: true, style: 'neat', scale: 1.16 },
   daniel: { skin: '#F3C9A6', hair: '#4A2E22', top: '#A9D3F5', bottom: '#6C7FA6', collar: true, apron: '#FFF6EE', trim: '#79B4E6', half: true, style: 'short', phone: true, scale: 0.92 },
   anggun: { skin: '#F6CFAE', hair: '#5A3426', hair2: '#74462F', lip: '#E0687A', top: '#FFC9DA', bottom: '#FFF1F5', skirt: true, puff: true, apron: '#FFF6EE', trim: '#F48FB4', half: true, style: 'curly', flower: true, scale: 0.93 },
+  critic: { skin: '#F5CBA7', hair: '#4A2E22', top: '#4A3A6E', bottom: '#2F2848', longSleeve: true, collar: true, glasses: '#2B2430', style: 'neat', gold: true, crown: true, scale: 1.18 },
   aidid: { skin: '#E9B98F', hair: '#241A1C', top: '#BFE3C6', bottom: '#4E5A70', longSleeve: true, collar: true, glasses: '#17131A', lip: '#C8747C', thick: true, beard: true, apron: '#FFF6EE', trim: '#5FA77A', half: true, style: 'neat', scale: 1.2 },
 };
 const SKINS = ['#FFDFC8', '#F5CBA7', '#E3AE84', '#C98D62', '#96613F'], TOPS = ['#FFD1A8', '#B8E0D2', '#F9B4C6', '#C7CEEA', '#FFF1C9', '#A8D8EA', '#F2A799', '#D5C6E0', '#FFFFFF'], BOTS = ['#6E7FA8', '#8C6A5E', '#E9D8C4', '#58506B', '#C98B9B', '#7A9A8C'], HAIRS = ['#2A1C1C', '#4A2E22', '#7A4A2C', '#C08A4E', '#5B3A4A'];
@@ -477,9 +482,13 @@ const cafe = new THREE.Group(); scene.add(cafe);
 const clouds = [], petals = { n: 54, d: [] };
 let foliage, counterCase, doorMat;
 
+const deco = () => DECOS.find((d) => d.id === S.deco) || DECOS[0];
+const dyed = (c) => (TINT && TINT[c]) || c;
 function floorTexture() { // herringbone planks, 4:1, periodic every 8 cells
-  const N = 16, px = 64, c = document.createElement('canvas'); c.width = c.height = N * px;
-  const x = c.getContext('2d'), tones = ['#EFC9A2', '#E8BC92', '#F4D4B1', '#E3B386', '#EDC49B'];
+  const N = 16, px = 64, c = document.createElement('canvas'), F = deco().floor; c.width = c.height = N * px;
+  const x = c.getContext('2d'), tones = F.tones;
+  if (F.kind === 'check') for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) { const s = 1024 / 6; x.fillStyle = (i + j) % 2 ? F.a : F.b; x.fillRect(i * s, j * s, s + 1, s + 1); x.strokeStyle = 'rgba(130,130,150,.35)'; x.lineWidth = 3; x.strokeRect(i * s, j * s, s, s); }
+  if (F.kind === 'chevron') for (let i = 0; i < 8; i++) for (let j = -2; j < 18; j++) { const u = i % 2 ? 64 : 0, v = 64 - u; x.beginPath(); x.moveTo(i * 128, j * 64 + u); x.lineTo(i * 128 + 128, j * 64 + v); x.lineTo(i * 128 + 128, j * 64 + v + 64); x.lineTo(i * 128, j * 64 + u + 64); x.closePath(); x.fillStyle = tones[(((j + 16) % 16) * 3 + i) % tones.length]; x.fill(); x.strokeStyle = 'rgba(120,80,50,.45)'; x.lineWidth = 3; x.stroke(); }
   const plank = (i, j, w, h) => {
     const s = ((((i % N) + N) % N) * 7 + (((j % N) + N) % N) * 13) % tones.length;
     x.fillStyle = tones[s]; x.fillRect(i * px, j * px, w * px, h * px);
@@ -487,24 +496,25 @@ function floorTexture() { // herringbone planks, 4:1, periodic every 8 cells
     x.strokeStyle = 'rgba(170,110,75,.18)'; x.lineWidth = 2;
     for (let k = 1; k < 3; k++) { x.beginPath(); if (w > h) { x.moveTo((i + 0.15) * px, (j + k / 3) * px); x.lineTo((i + w - 0.2 * k) * px, (j + k / 3) * px); } else { x.moveTo((i + k / 3) * px, (j + 0.15) * px); x.lineTo((i + k / 3) * px, (j + h - 0.2 * k) * px); } x.stroke(); }
   };
-  for (let i = -8; i < N + 8; i++) for (let j = -8; j < N + 8; j++) { const d = (((i - j) % 8) + 8) % 8; if (d === 0) plank(i, j, 4, 1); if (d === 7) plank(i, j, 1, 4); }
+  if (F.kind === 'plank') for (let i = -8; i < N + 8; i++) for (let j = -8; j < N + 8; j++) { const d = (((i - j) % 8) + 8) % 8; if (d === 0) plank(i, j, 4, 1); if (d === 7) plank(i, j, 1, 4); }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 
 function marbleTexture() { // polished tiles with soft veins
   const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d');
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { x.save(); x.beginPath(); x.rect(i * 128, j * 128, 128, 128); x.clip(); x.fillStyle = (i + j) % 2 ? '#FBF3EE' : '#EFD9DA'; x.fillRect(i * 128, j * 128, 128, 128); x.strokeStyle = (i + j) % 2 ? 'rgba(205,170,165,.45)' : 'rgba(255,255,255,.7)'; x.lineWidth = 2; for (let k = 0; k < 3; k++) { x.beginPath(); x.moveTo(i * 128 + rand(128), j * 128); x.bezierCurveTo(i * 128 + rand(128), j * 128 + 40, i * 128 + rand(128), j * 128 + 90, i * 128 + rand(128), j * 128 + 128); x.stroke(); } x.restore(); x.strokeStyle = 'rgba(232,184,74,.55)'; x.lineWidth = 2; x.strokeRect(i * 128, j * 128, 128, 128); }
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { x.save(); x.beginPath(); x.rect(i * 128, j * 128, 128, 128); x.clip(); x.fillStyle = (i + j) % 2 ? '#FBF3EE' : dyed('#EFD9DA'); x.fillRect(i * 128, j * 128, 128, 128); x.strokeStyle = (i + j) % 2 ? S.deco === 'pink' ? 'rgba(205,170,165,.45)' : 'rgba(170,160,150,.4)' : 'rgba(255,255,255,.7)'; x.lineWidth = 2; for (let k = 0; k < 3; k++) { x.beginPath(); x.moveTo(i * 128 + rand(128), j * 128); x.bezierCurveTo(i * 128 + rand(128), j * 128 + 40, i * 128 + rand(128), j * 128 + 90, i * 128 + rand(128), j * 128 + 128); x.stroke(); } x.restore(); x.strokeStyle = 'rgba(232,184,74,.55)'; x.lineWidth = 2; x.strokeRect(i * 128, j * 128, 128, 128); }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
+const decoKit = (L) => ({ THREE, Build, MAT, GLOW, box, cyl, sph, ico, tor, cone, H, PI, TAU, X0, X1, Z0, ZI, L, cafe, put: (b, x, z, ry = 0, s = 1) => { const m = b.mesh(); m.position.set(x, 0, z); m.rotation.y = ry; m.scale.setScalar(s); cafe.add(m); } });
 function buildDiorama() {
-  const b = new Build(), W = X1 - X0, D = ZI - Z0, mx = (X0 + X1) / 2, FD = Z1 - Z0, mz = (Z0 + Z1) / 2, L = S.level, gold = '#E8B84A';
-  clouds.length = 0; petals.d = [];
+  const b = new Build(), W = X1 - X0, D = ZI - Z0, mx = (X0 + X1) / 2, FD = Z1 - Z0, mz = (Z0 + Z1) / 2, L = S.level, gold = '#E8B84A', K = decoKit(L);
+  TINT = deco().tint; clouds.length = 0; petals.d = [];
   // slab layers
   b.add(box(W + 0.7, 0.2, FD + 0.7), '#FFF3E6', mx - 0.05, -0.13, mz - 0.05); b.add(box(W + 0.9, 0.34, FD + 0.9), L > 1 ? '#FFF6EA' : '#F9B9CE', mx - 0.05, -0.4, mz - 0.05); b.add(box(W + 0.5, 0.26, FD + 0.5), L > 1 ? gold : '#F093B4', mx - 0.05, -0.7, mz - 0.05);
   for (let i = 0; i < W; i++) b.add(sph(0.3, 8, 5, 0, TAU, 0, H), '#FF7DB2', X0 + 0.55 + i * 0.99, -0.54, Z1 + 0.36, { r: [PI, 0, 0], s: [1.5, 0.9, 0.36] });
   for (let i = 0; i < FD * 1.09; i++) b.add(sph(0.3, 8, 5, 0, TAU, 0, H), '#FF7DB2', X1 + 0.36, -0.54, Z0 + 0.4 + i * 0.93, { r: [PI, 0, 0], s: [0.36, 0.9, 1.4] });
   // floor
-  const ft = L > 1 ? marbleTexture() : floorTexture(); ft.repeat.set(W / 5, D / 5);
+  const ft = L > 1 && deco().floor.kind !== 'check' ? marbleTexture() : floorTexture(); ft.repeat.set(W / 5, D / 5);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ map: ft, roughness: L > 1 ? 0.35 : 0.75, color: ['#FFFFFF', '#FFF3DE', '#FFFFFF'][L] }));
   floor.rotation.x = -H; floor.position.set(mx, 0.002, 0); floor.receiveShadow = true; cafe.add(floor);
   // walls
@@ -532,7 +542,7 @@ function buildDiorama() {
     [-0.45, 0, 0.45].forEach((d, i) => { b.add(cyl(0.09, 0.07, 0.13, 8), ['#FF9CC2', '#A9DEC9', '#FFD6A5'][i], X0 + 0.16, 1.34, z + d); b.add(ico(0.12, 1), '#7DBB74', X0 + 0.16, 1.47, z + d, { jit: 0.12 }); if (i !== 1) flower(b, X0 + 0.22, 1.58, z + d, 1.5, '#FFC3D8'); });
   });
   // bunting along the back wall
-  const fl = L > 1 ? 0 : Math.round(W * 1.25); for (let i = 0; i < fl; i++) { const t = i / (fl - 1), x = X0 + 0.4 + t * (W - 0.8), y = 2.88 - Math.sin(t * PI * 3 % PI) * 0.16; b.add(cone(0.19, 0.3, 3), ['#FF7DB2', '#FFF8EA', '#9FD3F2', '#B7ABDD'][i % 4], x, y - 0.12, Z0 + 0.06, { r: [PI, PI, 0], s: [1, 1, 0.2] }); }
+  const fl = L > 1 ? 0 : Math.round(W * 1.25); for (let i = 0; i < fl; i++) { const t = i / (fl - 1), x = X0 + 0.4 + t * (W - 0.8), y = 2.88 - Math.sin(t * PI * 3 % PI) * 0.16; if (S.deco === 'pink' || x < 2.9 || x > 5.7) b.add(cone(0.19, 0.3, 3), ['#FF7DB2', '#FFF8EA', '#9FD3F2', '#B7ABDD'][i % 4], x, y - 0.12, Z0 + 0.06, { r: [PI, PI, 0], s: [1, 1, 0.2] }); }
   // back bar with shelves and equipment
   b.add(box(6.4, 0.95, 0.5), '#FFF7F0', -1.75, 0.475, -5.24); b.add(box(6.5, 0.07, 0.56), '#F0C79C', -1.75, 0.98, -5.22);
   for (let i = 0; i < 8; i++) b.add(box(0.68, 0.72, 0.03), '#FFDCE6', -4.55 + i * 0.8, 0.46, -4.98);
@@ -574,7 +584,8 @@ function buildDiorama() {
   b.add(cyl(0.13, 0.22, 0.9, 7), '#8C5C48', tx, 0.85, tz, { r: [0.05, 0, 0.08] }); b.add(cyl(0.1, 0.14, 0.8, 7), '#9A6852', tx - 0.02, 1.6, tz + 0.02, { r: [0, 0, -0.12] });
   [[0.35, 2.1, 0.1, -0.9, 0], [-0.35, 2.0, -0.05, 0.9, 0], [0, 2.1, 0.35, 0, 0.9], [0.05, 2.1, -0.3, 0, -0.8]].forEach(([x, y, z, rz, rx]) => b.add(cyl(0.045, 0.085, 0.85, 6), '#9A6852', tx + x, y - 0.05, tz + z, { r: [rx, 0, rz] }));
   // extra greenery, a-frame menu board
-  [[5.5, 5.0, 1], [-5.5, 4.95, 0.95], [2.35, -5.0, 0.9]].forEach(([x, z, s]) => { b.add(cyl(0.25 * s, 0.18 * s, 0.4 * s, 10), '#FF9CC2', x, 0.2 * s, z); for (let i = 0; i < 9; i++) { const a = i * 2.4; b.add(sph(0.2 * s, 6, 5), i % 2 ? '#7DBB74' : '#97CC86', x + Math.cos(a) * 0.17 * s, (0.6 + i * 0.075) * s, z + Math.sin(a) * 0.17 * s, { s: [0.55, 1.6, 0.3], r: [Math.sin(a) * 0.5, -a, -Math.cos(a) * 0.5] }); } });
+  [[5.5, 5.0, 1, S.deco !== 'pink'], [-5.5, 4.95, 0.95, S.deco !== 'pink'], [2.35, -5.0, 0.9, S.jukebox]].forEach(([x, z, s, taken]) => { if (taken) return; b.add(cyl(0.25 * s, 0.18 * s, 0.4 * s, 10), '#FF9CC2', x, 0.2 * s, z); for (let i = 0; i < 9; i++) { const a = i * 2.4; b.add(sph(0.2 * s, 6, 5), i % 2 ? '#7DBB74' : '#97CC86', x + Math.cos(a) * 0.17 * s, (0.6 + i * 0.075) * s, z + Math.sin(a) * 0.17 * s, { s: [0.55, 1.6, 0.3], r: [Math.sin(a) * 0.5, -a, -Math.cos(a) * 0.5] }); } });
+  if (S.jukebox) { const g = new Build(); jukebox(K, b, g, 2.35, -5.14); cafe.add(g.mesh(GLOW, false, false)); }
   cafe.add(b.mesh());
   if (L > 1) buildTerrace(gold);
 
@@ -587,8 +598,8 @@ function buildDiorama() {
   // cloud pendants
   [[-2.2, 1.35, 3.0], [4.2, 1.9, 3.1], [-4.2, -1.6, 3.15], [1.9, -3.6, 3.25], [3.6, -2.4, 3.2], [-1.0, 4.2, 3.0], ...(L ? [[7.5, 1.9, 3.1], [7.4, -2.6, 3.2]] : [])].forEach(([x, z, y], i) => {
     const g = new THREE.Group(), p = new Build(), k = new Build();
-    [[0, 0, 0, 0.26], [0.24, -0.03, 0.05, 0.19], [-0.24, -0.03, -0.03, 0.2], [0.07, 0.02, 0.2, 0.17], [-0.08, 0.02, -0.19, 0.17], [0.08, 0.13, -0.02, 0.19]].forEach(([a, c, d, r]) => p.add(ico(r, 1), i % 2 ? '#FFF6EE' : '#FFECEF', a, c, d));
-    k.add(cyl(0.012, 0.012, 1.3, 5), '#D9A0AE', 0, 0.9, 0); k.add(cyl(0.09, 0.09, 0.04, 10), '#E8B84A', 0, 1.55, 0); if (L > 1) { k.add(tor(0.5, 0.025, 6, 26), gold, 0, 0.05, 0, { r: [H, 0, 0] }); for (let q = 0; q < 8; q++) k.add(ico(0.045, 0), '#FFF6D8', Math.cos(q * TAU / 8) * 0.5, -0.03, Math.sin(q * TAU / 8) * 0.5); }
+    if (!pendant(S.deco, K, p, k, i)) [[0, 0, 0, 0.26], [0.24, -0.03, 0.05, 0.19], [-0.24, -0.03, -0.03, 0.2], [0.07, 0.02, 0.2, 0.17], [-0.08, 0.02, -0.19, 0.17], [0.08, 0.13, -0.02, 0.19]].forEach(([a, c, d, r]) => p.add(ico(r, 1), i % 2 ? '#FFF6EE' : '#FFECEF', a, c, d));
+    k.add(cyl(0.012, 0.012, 1.3, 5), '#D9A0AE', 0, 0.9, 0); k.add(cyl(0.09, 0.09, 0.04, 10), '#E8B84A', 0, 1.55, 0); if (L > 1 && S.deco !== 'paris') { k.add(tor(0.5, 0.025, 6, 26), gold, 0, 0.05, 0, { r: [H, 0, 0] }); for (let q = 0; q < 8; q++) k.add(ico(0.045, 0), '#FFF6D8', Math.cos(q * TAU / 8) * 0.5, -0.03, Math.sin(q * TAU / 8) * 0.5); }
     g.add(p.mesh(GLOW, false, false), k.mesh(MAT, false, false)); g.position.set(x, y, z); g.userData = { y, ph: i * 1.3 }; cafe.add(g); clouds.push(g);
   });
 
@@ -602,10 +613,10 @@ function buildDiorama() {
 
   // drifting petals
   const pg = new THREE.InstancedMesh(new THREE.CircleGeometry(0.055, 5), new THREE.MeshStandardMaterial({ color: '#FFFFFF', side: THREE.DoubleSide, roughness: 1 }), petals.n);
-  for (let i = 0; i < petals.n; i++) { petals.d.push({ x: 0, y: -1, z: 0, r: rand(6), s: rand(0.4, 1), v: rand(0.25, 0.5), t: rand(10) }); pg.setColorAt(i, new THREE.Color(pick(['#FFB3A6', '#FFFFFF', '#FFC9D6']))); resetPetal(petals.d[i], true); }
+  for (let i = 0; i < petals.n; i++) { petals.d.push({ x: 0, y: -1, z: 0, r: rand(6), s: rand(0.4, 1), v: rand(0.25, 0.5), t: rand(10) }); pg.setColorAt(i, new THREE.Color(dyed(pick(['#FFB3A6', '#FFFFFF', '#FFC9D6'])))); resetPetal(petals.d[i], true); }
   pg.frustumCulled = false; petals.mesh = pg; cafe.add(pg);
 
-  // (the surroundings live in buildVenue)
+  TINT = null; dress(S.deco, K); // the deco's own props; the surroundings live in buildVenue
 }
 function scatterAt(b, x, z, n, r) { for (let i = 0; i < n; i++) { const a = i * 2.4, q = r * Math.sqrt((i + 0.5) / n); if (q > 0.28) i % 2 ? flower(b, x + Math.cos(a) * q, 0.47, z + Math.sin(a) * q, 1.8, '#FFC3D8') : b.add(ico(0.09, 0), '#8CC47E', x + Math.cos(a) * q, 0.46, z + Math.sin(a) * q); } }
 function resetPetal(p, any) { const a = rand(TAU), r = rand(0.2, 1.4); p.x = TREE.x + Math.cos(a) * r; p.z = TREE.z + Math.sin(a) * r; p.y = any ? rand(0.1, 3) : rand(2.2, 3.1); }
@@ -729,15 +740,15 @@ const VENUE_BUILD = {
 const trash = (g) => { g.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); if (![MAT, GLASS, GLOW, LEAF].includes(o.material)) { o.material.map?.dispose(); o.material.dispose(); } } }); g.clear(); };
 function buildVenue() {
   trash(env); const b = new Build();
-  VENUE_BUILD[venue().id](b); [0, 1, 2].forEach((i) => b.add(box(0.55, 0.26, 1.9), i % 2 ? '#FFF3E6' : '#F9B9CE', X0 - 2 - i * 0.5, -0.24 - i * 0.24, DOOR_Z)); // steps up to the door
-  env.add(b.mesh(MAT, false, true)); document.body.dataset.venue = venue().id;
+  VENUE_BUILD[venue().id](b); TINT = deco().tint; [0, 1, 2].forEach((i) => b.add(box(0.55, 0.26, 1.9), i % 2 ? '#FFF3E6' : '#F9B9CE', X0 - 2 - i * 0.5, -0.24 - i * 0.24, DOOR_Z)); // steps up to the door
+  TINT = null;  env.add(b.mesh(MAT, false, true)); document.body.dataset.venue = venue().id;
 }
 /* Rebuilds the cafe for the current renovation level and venue. */
 function buildWorld() {
   X1 = S.level ? 9 : 6; Z1 = S.level > 1 ? 9 : 5.5; TABLES.length = 0; TABLES.push(...ALL_TABLES.slice(0, level().tables));
   if (counterCase) counterCase.clear(); trash(cafe); buildDiorama(); buildGrid(); buildPickables(); buildMachines(); buildVenue(); BOUNDS = findBounds();
   const cx = (X0 + X1) / 2, cz = (Z0 + Z1) / 2; sun.position.set(cx + 8, 13, cz + 4.5); sun.target.position.set(cx, 0, cz);
-  refreshCase();
+  refreshCase(); syncCats();
 }
 
 /* steam, sparkles and hearts share one instanced pool */
@@ -869,6 +880,25 @@ class Agent {
   remove() { scene.remove(this.P.root); this.P.root.traverse((o) => o.geometry && o.geometry.dispose()); agents.splice(agents.indexOf(this), 1); }
 }
 
+/* ---- The cats of the pet cafe ---- they stroll, sit and nap wherever they like, and never get in the way */
+const cats = [];
+function syncCats() {
+  cats.splice(0).forEach((c) => { scene.remove(c.root); c.root.traverse((o) => o.isMesh && o.geometry.dispose()); }); if (S.deco !== 'pet') return;
+  CATS.forEach((look, i) => { const c = makeCat(decoKit(S.level), look), [x, z] = [[-3.2, 3.2], [2.6, 2.4], [2.4, -0.6], [-0.6, 2.9]][i], q = nearestFree(cellAt(x, z)); c.pos = new V3(cellX(q), 0, cellZ(q)); c.ry = c.want = rand(TAU); c.ph = rand(6); c.t = rand(1, 5); c.kind = i % 2 ? 'sit' : 'nap'; c.k = 0; c.low = 0; scene.add(c.root); cats.push(c); });
+}
+function updateCats(dt) {
+  for (const c of cats) {
+    c.ph += dt; const near = zatil && mode !== 'prep' && Math.hypot(zatil.pos.x - c.pos.x, zatil.pos.z - c.pos.z) < 1.1; if ((c.love = (c.love || 0) - dt) <= 0 && near && c.kind !== 'nap') { c.love = 9; puff(c.pos.x, 0.8, c.pos.z, '#FF8DB8', 5); }
+    if (c.path) { let left = 0.85 * dt; while (left > 0 && c.path.length) { const p = c.path[0], dx = p.x - c.pos.x, dz = p.z - c.pos.z, d = Math.hypot(dx, dz); if (d > 0.02) c.want = Math.atan2(dx, dz); if (d <= left) { c.pos.x = p.x; c.pos.z = p.z; left -= d; c.path.shift(); } else { c.pos.x += dx / d * left; c.pos.z += dz / d * left; left = 0; } } if (!c.path.length) { c.path = null; c.kind = Math.random() < 0.6 ? 'sit' : 'nap'; c.t = rand(4, 10); } }
+    else if ((c.t -= dt) <= 0) { const q = nearestFree(cellAt(rand(X0 + 0.6, X1 - 0.6), rand(-2.4, Z1 - 0.6))), p = findPath(c.pos, [q], c); if (p.length) { c.path = p; c.kind = 'walk'; } else c.t = 2; }
+    let d = c.want - c.ry; d = Math.atan2(Math.sin(d), Math.cos(d)); c.ry += d * Math.min(1, dt * 8);
+    const w = c.path ? 1 : 0, k = Math.min(1, dt * 7); c.k = lerp(c.k, c.kind === 'sit' ? 1 : 0, k); c.low = lerp(c.low, c.kind === 'nap' ? 1 : 0, k); const s = Math.sin(c.ph * 11) * 0.55 * w;
+    c.root.position.set(c.pos.x, 0, c.pos.z); c.root.rotation.y = c.ry; c.l1.rotation.x = s; c.l2.rotation.x = -s; c.l1.scale.y = c.l2.scale.y = 1 - c.low * 0.75; c.l1.position.y = c.l2.position.y = 0.18 - c.low * 0.1;
+    c.body.rotation.x = -0.5 * c.k; c.body.position.y = 0.26 - 0.04 * c.k - 0.12 * c.low + Math.sin(c.ph * 2) * 0.004; c.head.position.set(0, 0.4 + 0.05 * c.k - 0.17 * c.low + Math.abs(s) * 0.02, 0.25 - 0.06 * c.k); c.head.rotation.x = c.low * 0.35; c.head.rotation.y = (1 - w) * Math.sin(c.ph * 0.5) * 0.4 * (1 - c.low);
+    c.tail.position.set(0, 0.3 - 0.13 * c.k - 0.14 * c.low, -0.21); c.tail.rotation.z = Math.sin(c.ph * (w ? 4 : 1.6)) * 0.35; c.tail.rotation.x = -1.0 * Math.max(c.low, c.k * 0.7);
+  }
+}
+
 /* ============================== 6. SIMULATION ============================== */
 const live = () => mode === 'open' || mode === 'closing';
 const DAY_LEN = 180, SLOTS = 10, RING_Y = 0.03;
@@ -893,9 +923,9 @@ const expectedGuests = () => { const k = Object.values(S.pantry).filter(Boolean)
 const appetite = () => Math.min(0.6, 0.12 + S.day * 0.045);
 
 function openCafe() {
-  if (!stockTotal()) return;
+  if (!stockTotal()) return; view.user = 1; view.pu = view.pv = 0;
   mode = 'open'; paused = false; tasks = []; task = null; kitchen = []; slots.fill(null); parties = [];
-  D = { tickets: 0, perfect: 0, t: DAY_LEN, next: 0.8, live: { ...S.pantry }, stocked: { ...S.pantry }, sold: {}, rev: 0, tips: 0, cogs: 0, served: 0, walk: 0, bused: 0, cats: {}, byItem: {}, awards: [], stars: 0, free: {}, combo: 0, bestCombo: 0, goal: goalFor(S.day) };
+  D = { tickets: 0, perfect: 0, t: DAY_LEN, next: 0.8, live: { ...S.pantry }, stocked: { ...S.pantry }, sold: {}, rev: 0, tips: 0, cogs: 0, served: 0, walk: 0, bused: 0, cats: {}, byItem: {}, awards: [], stars: 0, free: {}, combo: 0, bestCombo: 0, goal: goalFor(S.day), slowT: 0, slowTry: 4, vip: has('vip') && Math.random() < 0.15 ? rand(DAY_LEN * 0.35, DAY_LEN * 0.8) : 0 };
   S.lastStock = { ...S.pantry }; snap = JSON.stringify(S); prep = null;
   setBody(); showSheet(false); refreshCase(); sfx('open'); award('first');
   zatil.stop(); zatil.go([cellAt(-0.75, -1.75)]);
@@ -906,13 +936,13 @@ function pickItem(avoidCat) {
   // guests are curious: dishes nobody ordered yet today are a little more tempting
   const w = pool.map((m) => (D.sold[m.id] ? 1 : 1.9) * (1 + Math.min(4, D.live[m.id]) * 0.12) * (1 + mfx(m.id, 'popular'))); let r = rand(w.reduce((a, b) => a + b, 0)); for (let i = 0; i < pool.length; i++) { r -= w[i]; if (r <= 0) return pool[i]; } return pool[pool.length - 1];
 }
-function spawnParty() {
+function spawnParty(vip) {
   const free = TABLES.filter((t) => !t.party && !t.dirty); if (!free.length) return false;
   const left = Object.values(D.live).reduce((a, b) => a + b, 0); if (!left) return false;
-  const t = pick(free), n = left > 1 && Math.random() < 0.52 ? 2 : 1, p = { table: t, guests: [], orders: [], state: 'arriving', max: 62 - Math.min(14, S.day) + level().wait, t: 0, seatedN: 0 };
-  p.patience = p.max; t.party = p; parties.push(p); sfx('bell');
+  const t = pick(free), n = !vip && left > 1 && Math.random() < 0.52 ? 2 : 1, p = { table: t, guests: [], orders: [], state: 'arriving', max: 62 - Math.min(14, S.day) + level().wait, t: 0, seatedN: 0 };
+  p.patience = p.max; t.party = p; parties.push(p); sfx('bell'); if (vip) { p.vip = true; D.vips = (D.vips || 0) + 1; toastSmall('A food critic has arrived. Serve them quickly!'); }
   for (let i = 0; i < n; i++) {
-    const g = new Agent(randomGuest(), X0 - 1.35 - i * 0.55, DOOR_Z + (i ? 0.25 : -0.15), 2.15); p.guests.push(g); const seat = t.seats[n === 1 ? (Math.random() < 0.6 ? 1 : 0) : i]; g.seat = seat;
+    const g = new Agent(vip ? makePerson(LOOKS.critic) : randomGuest(), X0 - 1.35 - i * 0.55, DOOR_Z + (i ? 0.25 : -0.15), 2.15); p.guests.push(g); const seat = t.seats[n === 1 ? (Math.random() < 0.6 ? 1 : 0) : i]; g.seat = seat;
     g.walkTo(X0 + 0.45, DOOR_Z + (i ? 0.25 : -0.15), () => g.go(seat.spots, () => g.walkTo(seat.x, seat.z, () => { g.seated = true; g.want = seat.ry; p.seatedN++; if (p.seatedN === n) { p.state = 'thinking'; p.t = rand(0.8, 1.6); } })));
   }
   return true;
@@ -926,7 +956,8 @@ function upsell(p) {
   say(a, 'You should try this!', 2, 'nice'); floatText(p.table.x, 2.2, p.table.z, text, 'good');
 }
 function placeOrders(p) {
-  p.guests.forEach((g, gi) => {
+  if (p.vip) for (let k = 0, n = Math.random() < 0.5 ? 2 : 3; k < n; k++) { const it = MENU.filter((m) => D.live[m.id] > 0).sort((a, b) => priceOf(b) - priceOf(a))[0]; if (it) addOrder(p, it, 0, k); } // the critic wants the dearest dishes on the menu
+  else p.guests.forEach((g, gi) => {
     let last = null; const n = 1 + (Math.random() < appetite() ? 1 : 0);
     for (let k = 0; k < n; k++) { const it = pickItem(last); if (!it) break; last = it.category; addOrder(p, it, gi, k); }
   });
@@ -1029,10 +1060,11 @@ function leave(p, angry) {
   p.guests.forEach((g, i) => { g.seated = false; g.eating = false; g.P.legL.rotation.x = g.P.legR.rotation.x = 0; const s = g.seat.spots[0]; const out = () => g.go([cellAt(X0 + 0.45, DOOR_Z + (i ? 0.3 : -0.1))], () => g.walkTo(X0 - 1.5, DOOR_Z, () => { g.gone = true; })); s === undefined ? out() : g.walkTo(cellX(s), cellZ(s), out); });
 }
 function updateParties(dt) {
-  const aura = has('aura');
+  const aura = has('aura'), slow = D.slowT > 0; D.slowT -= dt;
+  if (has('patience') && !slow && parties.some((p) => p.state === 'waiting') && (D.slowTry -= dt) <= 0) { D.slowTry = 4; if (Math.random() < 0.15) { D.slowT = 3; D.slows = (D.slows || 0) + 1; floatText(zatil.pos.x, 2.3, zatil.pos.z, 'Everyone is patient', 'good'); parties.forEach((p) => p.state === 'waiting' && puff(p.table.x, 1.4, p.table.z, '#9FD3F2', 4)); } }
   for (const p of [...parties]) {
     if (p.state === 'thinking' && (p.t -= dt) <= 0) placeOrders(p);
-    else if (p.state === 'waiting') { const near = aura && Math.hypot(zatil.pos.x - p.table.x, zatil.pos.z - p.table.z) < 3.6; p.aura = near; p.charmT = (p.charmT || 0) - dt; if (p.hold > 0) p.hold -= dt; else p.patience -= dt * (near ? 0.7 : 1); if (p.patience <= 0) { pay(p); leave(p, true); } }
+    else if (p.state === 'waiting') { const near = aura && Math.hypot(zatil.pos.x - p.table.x, zatil.pos.z - p.table.z) < 3.6; p.aura = near; p.charmT = (p.charmT || 0) - dt; if (p.hold > 0) p.hold -= dt; else p.patience -= dt * (near ? 0.7 : 1) * (p.vip ? 1.3 : 1) * (D.slowT > 0 ? 0.35 : 1); if (p.patience <= 0) { if (has('crowd') && TABLES.every((t) => t.party || t.dirty) && Math.random() < 0.3) { p.patience = p.max * 0.4; D.stayed = (D.stayed || 0) + 1; floatText(p.table.x, 2.2, p.table.z, 'Decided to stay', 'good'); puff(p.table.x, 1.4, p.table.z, '#B7ABDD', 6); } else { pay(p); leave(p, true); } } }
     else if (p.state === 'eating' && (p.t -= dt) <= 0) { const [r, tip] = pay(p); D.served += p.guests.length; floatText(p.table.x, 1.7, p.table.z, `+${money(r + tip)}`, 'good'); sfx('cash'); puff(p.table.x, 1.2, p.table.z, '#FFD65C', 8); leave(p); if (D.served >= 35 && STAFF_IDS.every(has)) award('dream'); }
   }
 }
@@ -1041,7 +1073,7 @@ function busTable(a, t, sweep) { if (!t.dirty || (a.tray.length >= a.cap && !swe
 function dropDirty(a) { const n = a.tray.filter((d) => d.dirty).length; if (!n) return 0; a.tray = a.tray.filter((d) => !d.dirty); a.refreshTray(); D && (D.bused += n); S.bused += n; puff(4.95, 1.15, -4.9, '#FFFFFF', 9); sfx('splash'); if (S.bused >= 15) award('spotless'); return n; }
 
 /* ---- Zatil (player) ---- */
-const targetPos = (k) => (k.kind === 'prep' ? [STATIONS[BY_ID[k.o.item].category].x, -2.75] : k.kind === 'counter' ? [-1.7, -2.75] : k.kind === 'sink' ? [4.3, -3.95] : k.kind === 'table' ? [k.t.x, k.t.z] : [k.x, k.z]);
+const targetPos = (k) => (k.kind === 'prep' ? [STATIONS[BY_ID[k.o.item].category].x, -2.75] : k.kind === 'counter' ? [-1.7, -2.75] : k.kind === 'sink' ? [4.3, -3.95] : k.kind === 'table' ? [k.t.x, k.t.z] : k.kind === 'aidid' && staff.aidid ? [staff.aidid.pos.x, staff.aidid.pos.z] : [k.x || 0, k.z || 0]);
 const sameTarget = (a, b) => a && b && a.kind === b.kind && a.t === b.t && a.o === b.o && a.kind !== 'floor';
 function queueTarget(k) {
   if (mode !== 'open' && mode !== 'closing') return; if (paused) return;
@@ -1060,6 +1092,7 @@ function tapTable(t) {
 function tapCounter() { const idle = !kitchen.some((o) => o.state === 'ready') && !zatil.tray.some((d) => !d.dirty && !d.order), o = todo()[0]; if (idle && o && !prep) startPrep(o); else if (!(idle && prep)) queueTarget({ kind: 'counter' }); }
 function doTarget(k) { // returns true when finished
   if (k.kind === 'prep') { const o = k.o; if (o.state !== 'todo' || !kitchen.includes(o)) return true; if (!o.done) { if (prep !== o) return true; zatil.work = Math.max(zatil.work, 0.12); return false; } o.state = 'queued'; zatil.work = 0.35; puff(targetPos(k)[0], 1.3, -3.6, '#FFD65C', 6); return true; }
+  if (k.kind === 'aidid') return true; // being close is enough, see loiter()
   if (k.kind === 'counter') { const n = takeReady(zatil); if (n) { zatil.work = 0.3; sfx('clink'); return true; } if (zatil.tray.length >= zatil.cap) { floatText(zatil.pos.x, 2.1, zatil.pos.z, 'Tray full', 'note'); return true; } if (kitchen.length && zWait < 3.5) return false; floatText(zatil.pos.x, 2.1, zatil.pos.z, 'No orders yet', 'note'); return true; }
   if (k.kind === 'sink') { if (dropDirty(zatil)) zatil.work = 0.45; else floatText(zatil.pos.x, 2.1, zatil.pos.z, 'No dirty plates', 'note'); return true; }
   if (k.kind === 'table') { const p = k.t.party; let ok = p && p.state === 'waiting' && deliver(zatil, p); if (!ok && k.t.dirty) { ok = busTable(zatil, k.t); if (!ok) floatText(zatil.pos.x, 2.1, zatil.pos.z, 'Tray full', 'note'); } if (ok) zatil.work = 0.3; else if (p && p.state === 'waiting' && zatil.tray.length) floatText(zatil.pos.x, 2.1, zatil.pos.z, 'Different table', 'note'); }
@@ -1076,7 +1109,7 @@ function updateZatil(dt) {
     if (!isFree(zatil.pos.x, zatil.pos.z)) { const c = nearestFree(cellAt(zatil.pos.x, zatil.pos.z)); zatil.pos.set(cellX(c), 0, cellZ(c)); }
   } else if (zatil.work <= 0 && !zatil.path) {
     if (task && task.there) { const [x, z] = targetPos(task); if (task.kind !== 'floor') zatil.face(task.kind === 'counter' || task.kind === 'prep' ? zatil.pos.x : x, task.kind === 'counter' || task.kind === 'prep' ? -4 : task.kind === 'sink' ? -5 : z); zWait += dt; if (doTarget(task)) task = null; }
-    else if (!task && tasks.length) { const q = task = tasks.shift(); zWait = 0; const goals = q.kind === 'prep' ? [nearestFree(cellAt(...targetPos(q)))] : q.kind === 'counter' ? COUNTER.spots : q.kind === 'sink' ? SINK.spots : q.kind === 'table' ? q.t.spots : [cellAt(q.x, q.z)]; zatil.go(goals, () => { q.there = true; }); }
+    else if (!task && tasks.length) { const q = task = tasks.shift(); zWait = 0; const goals = q.kind === 'prep' ? [nearestFree(cellAt(...targetPos(q)))] : q.kind === 'counter' ? COUNTER.spots : q.kind === 'sink' ? SINK.spots : q.kind === 'table' ? q.t.spots : q.kind === 'aidid' ? [nearestFree(cellAt(...targetPos(q)))] : [cellAt(q.x, q.z)]; zatil.go(goals, () => { q.there = true; }); }
   }
 }
 function keyInteract() { const list = [{ kind: 'counter' }, { kind: 'sink' }, ...TABLES.map((t) => ({ kind: 'table', t }))]; let best = null, bd = 2.1; for (const k of list) { let [x, z] = targetPos(k); if (k.kind === 'counter') x = clamp(zatil.pos.x, COUNTER.x0, COUNTER.x1); const d = Math.hypot(x - zatil.pos.x, z - zatil.pos.z); if (d < bd) { bd = d; best = k; } } if (!best) return; if (best.kind === 'counter' && !kitchen.some((o) => o.state === 'ready') && todo().length) return startPrep(todo()[0]); if (best.kind === 'table' && best.t.party && !best.t.dirty && !zatil.tray.length) return tapTable(best.t); zWait = 9; doTarget(best); }
@@ -1098,14 +1131,15 @@ const say = (a, text, t = 2, cls = '') => { a.say = { text, t, cls }; };
 const perk = (id, n) => !!staff[id] && has(id + n);
 const roll = (a) => { const n = PERKS[a.id].fast; if (!n || a.rollT > 0 || !perk(a.id, n)) return; a.rollT = PERK_EVERY; if (Math.random() < 0.5) { a.fastT = PERK_TIME; a.boost = FAST; } }; // tried when a task starts, at most every PERK_EVERY seconds
 const sweepSize = (a) => (a.id === 'daniel' && perk('daniel', 3) ? [0.35, 3] : a.id === 'aidid' && perk('aidid', 3) ? [0.5, 4] : [0, 1]);
-const calmDown = (a) => { a.mood = null; a.say = null; a.goal = ''; };
+const calmDown = (a) => { a.lazy = PERK_EVERY; a.mood = null; a.say = null; a.goal = ''; };
 
 /* Moods. Only one person takes a break at a time, so the whole team never stops at once. */
 function updateMood(a, dt) { // returns true while the person is not working
   if (a.say && (a.say.t -= dt) <= 0) a.say = null;
+  if (a.id === 'aidid' && loiter(a, dt)) return true;
   if (a.mood) { if (!a.mood.walk && (a.mood.t -= dt) <= 0) a.mood = null; return !!a.mood; }
   if (!live()) return false; a.cool -= dt; a.play -= dt;
-  const waiting = parties.filter((p) => p.state === 'waiting').length, orders = kitchen.filter((o) => o.state === 'todo').length, resting = STAFF_IDS.some((id) => staff[id] && staff[id].mood);
+  const waiting = parties.filter((p) => p.state === 'waiting').length, orders = kitchen.filter((o) => o.state === 'todo').length, resting = STAFF_IDS.some((id) => staff[id] && staff[id].mood && staff[id].mood.kind !== 'loiter');
   if (a.id === 'anis') { // swears at a long queue but keeps cooking; now and then checks her phone
     if (a.cool <= 0 && orders >= 5) { a.cool = rand(12, 18); say(a, GRAWLIX, 2, 'mad'); }
     if (a.play <= 0 && !resting && !a.path) { a.play = rand(20, 34); a.want = 0.5; a.mood = { kind: 'phone', t: 2 }; if (!a.say) say(a, 'Hehe…', 2); return true; }
@@ -1120,6 +1154,15 @@ function updateMood(a, dt) { // returns true while the person is not working
   if (a.id === 'anggun' && (waiting >= 4 || orders >= 6)) { a.cool = rand(24, 34); a.want = 1.75; a.mood = { kind: 'sit', t: 2 }; say(a, "I'm tired…", 2); return true; }
   return false;
 }
+/* Aidid's bad habit: tried every 20 seconds, 1 in 5 times he wanders off and does nothing until Zatil comes near. */
+const LOITER = 0.2, WAKE = 1.7, loitering = () => !!(staff.aidid && staff.aidid.mood && staff.aidid.mood.kind === 'loiter');
+function loiter(a, dt) {
+  const m = a.mood; if (!m) { if (live()) a.lazy = (a.lazy ?? PERK_EVERY) - dt; if (!(a.lazy <= 0) || !live() || a.path || a.work > 0 || a.tray.length) return false; a.lazy = PERK_EVERY; if (Math.random() >= LOITER) return false; a.goal = ''; a.mood = { kind: 'loiter', walk: true, t: 0.4 }; D.loiter = (D.loiter || 0) + 1; return true; }
+  if (m.kind !== 'loiter') return false;
+  if (Math.hypot(zatil.pos.x - a.pos.x, zatil.pos.z - a.pos.z) < WAKE && m.seen && (!a.path || zatil.path || zatil.manual)) { a.stop(); a.mood = null; a.lazy = PERK_EVERY; a.face(zatil.pos.x, zatil.pos.z); say(a, 'Okay, okay, back to work!', 2, 'nice'); puff(a.pos.x, 1.6, a.pos.z, '#8FD6A8', 7); sfx('pop'); return false; }
+  if (!a.say) say(a, `${ic('zzz')}Idle`, 1e9, 'idle'); if (a.path) return true; if ([task, ...tasks].some((k) => k && k.kind === 'aidid')) { a.want = Math.atan2(zatil.pos.x - a.pos.x, zatil.pos.z - a.pos.z); m.seen = true; return true; }
+  if ((m.t -= dt) <= 0) { m.t = rand(2, 4.5); let c = -1; for (let i = 0; i < 12 && c < 0; i++) { const q = nearestFree(cellAt(rand(X0 + 0.8, X1 - 0.8), rand(-2.4, Z1 - 0.6))); if (Math.hypot(cellX(q) - zatil.pos.x, cellZ(q) - zatil.pos.z) > 3) c = q; } if (c >= 0) a.go([c], () => { m.seen = true; }); } return true; // `seen`: he gets to his first spot before anyone can call him back
+}
 /* Haikal's first perk: half the time it stops a table's countdown for 5 seconds. */
 function charm(a, p) {
   if (p.state !== 'waiting' || !perk('haikal', 1)) return; p.charmT = 14;
@@ -1131,7 +1174,7 @@ function updateStaff(dt) {
   for (const id in staff) { const a = staff[id]; idle[id] = !updateMood(a, dt) && !a.path && a.work <= 0; a.speed = 1.75 * f * (a.mood ? 1 : a.boost); if (open) { a.fastT -= dt; a.rollT -= dt; a.masterT -= dt; a.tryT -= dt; } if (a.fastT <= 0) a.boost = 1;
     if (a.sweepT > 0) { a.sweepT -= dt; const t = open && a.sweepN > 0 && TABLES.find((q) => q.dirty); if (t) { a.sweepN--; busTable(a, t, true); D.swept = (D.swept || 0) + 1; } } } // table-sweep perk: other dirty tables, now or within 10 seconds, are cleared in the same go
   if (mode === 'open' && perk('anggun', 3) && staff.anggun.tryT <= 0) { staff.anggun.tryT = PERK_EVERY; if (Math.random() < 0.5 && todo().length < 6 + S.level * 3 && spawnParty()) say(staff.anggun, 'Come in, come in!', 2.2, 'nice'); }
-  if (open && perk('aidid', 1) && staff.aidid.tryT <= 0 && kitchen.some((o) => o.state === 'plating' && (BY_ID[o.item].category === 'Beverages' || byMachine(o.item)))) { staff.aidid.tryT = PERK_EVERY; if (Math.random() < 0.5) { staff.aidid.masterT = PERK_TIME; say(staff.aidid, 'Machines at full speed!', 2.2, 'nice'); } }
+  if (open && perk('aidid', 1) && staff.aidid.tryT <= 0 && !staff.aidid.mood && kitchen.some((o) => o.state === 'plating' && (BY_ID[o.item].category === 'Beverages' || byMachine(o.item)))) { staff.aidid.tryT = PERK_EVERY; if (Math.random() < 0.5) { staff.aidid.masterT = PERK_TIME; say(staff.aidid, 'Machines at full speed!', 2.2, 'nice'); } }
   const bus = (a) => { // clear a table, or take plates to the dish station
     const near = (t) => Math.hypot(t.x - a.pos.x, t.z - a.pos.z), t = open && a.tray.length < a.cap ? TABLES.filter((q) => q.dirty && (!q.claimed || q.claimed === a)).sort((p, q) => near(p) - near(q))[0] : null;
     if (t) { roll(a); t.claimed = a; a.go(t.spots, () => { a.face(t.x, t.z); act(a, 0.9); t.claimed = null; if (!busTable(a, t)) return;
@@ -1169,7 +1212,7 @@ function endDay() {
   D.spoil = round2(spoil); D.spoilN = spoiled.length; D.unsold = unsold; D.kept = unsold - spoiled.length; D.net = round2(D.rev + D.tips - D.cogs - spoil); D.clean = !D.walk && D.served >= 8; D.hit = D.net >= D.goal; const won = 1 + D.clean + D.hit; D.stars += won; S.stars += won;
   const kinds = Object.keys(D.stocked).filter((k) => D.stocked[k] > 0);
   if (D.served >= 20 && !D.walk) award('rush'); if (kinds.filter((k) => !D.live[k]).length >= 5) award('soldout'); if (kinds.length >= 10 && !spoiled.length) award('zero'); if (kinds.length === 60 && D.net >= 1000) award('full');
-  S.best = Math.max(S.best, D.net); LIFE.forEach((k) => { S.life[k] = round2((S.life[k] || 0) + (D[k] || 0)); }); S.life.hits = (S.life.hits || 0) + D.hit; S.life.streak = D.clean ? (S.life.streak || 0) + 1 : 0; S.life.bestStreak = Math.max(S.life.bestStreak || 0, S.life.streak); D.done = true; S.life.rev = round2(S.life.rev + D.rev + D.tips); S.day++; checkTrophies(); save(); refreshCase(); setBody(); showSummary(); sfx('fanfare');
+  S.best = Math.max(S.best, D.net); LIFE.forEach((k) => { S.life[k] = round2((S.life[k] || 0) + (D[k] || 0)); }); S.life.hits = (S.life.hits || 0) + D.hit; S.life.streak = D.clean ? (S.life.streak || 0) + 1 : 0; S.life.bestStreak = Math.max(S.life.bestStreak || 0, S.life.streak); D.done = true; S.life.rev = round2(S.life.rev + D.rev + D.tips); S.day++; checkTrophies(); save(); refreshCase(); setBody(); if (has('slots') && D.clean && D.hit) D.spin = {}; showSummary(); renderSpin(); sfx('fanfare');
 }
 
 /* Leaving mid-service: the day is undone back to this morning, trophies and stars are kept. */
@@ -1185,16 +1228,16 @@ function toMenu() { abandonDay(); mode = 'enter'; save(); closeModal(); showShee
 function simulate(dt) {
   simT += dt; if (live() && (D.look = (D.look || 0) - dt) <= 0) { D.look = 1; checkTrophies(); }
   if (mode === 'open' || mode === 'closing') {
-    if (mode === 'open') { D.t -= dt; if ((D.next -= dt) <= 0) { const kinds = Object.values(D.stocked).filter(Boolean).length; D.next = todo().length < 6 + S.level * 3 && spawnParty() ? arrivalGap(kinds) * rand(0.7, 1.3) : 0.8; } const none = !Object.values(D.live).some((n) => n > 0); if (D.t <= 0 || (none && !parties.length)) { mode = 'closing'; D.t = Math.max(0, D.t); D.soldOut = none; toastSmall(none ? 'Everything sold! Closing early' : 'Last call! Finishing seated guests'); } }
+    if (mode === 'open') { D.t -= dt; if (D.vip && D.t < D.vip && spawnParty(true)) D.vip = 0; if ((D.next -= dt) <= 0) { const kinds = Object.values(D.stocked).filter(Boolean).length; D.next = todo().length < 6 + S.level * 3 && spawnParty() ? arrivalGap(kinds) * rand(0.7, 1.3) : 0.8; } const none = !Object.values(D.live).some((n) => n > 0); if (D.t <= 0 || (none && !parties.length)) { mode = 'closing'; D.t = Math.max(0, D.t); D.soldOut = none; toastSmall(none ? 'Everything sold! Closing early' : 'Last call! Finishing seated guests'); } }
     updateKitchen(dt); updateParties(dt); if (mode === 'closing' && !parties.length) { D.wait = (D.wait || 0) + dt; if (D.wait > 1.2) endDay(); }
   }
-  updateZatil(dt); updateStaff(dt); for (const a of [...agents]) { a.move(dt); if (a.gone) a.remove(); }
+  updateCats(dt); updateZatil(dt); updateStaff(dt); for (const a of [...agents]) { a.move(dt); if (a.gone) a.remove(); }
 }
 
 /* ============================== 7. PROGRESSION ============================== */
 const SAVE_KEY = 'baked-by-zatil.v1';
-const fresh = () => ({ cash: 150, day: 1, stars: 0, skills: [], pantry: {}, value: {}, lastStock: null, tier: 1, level: 0, venue: 'street', venues: ['street'], machines: {}, ach: [], served: {}, bused: 0, best: 0, life: { served: 0, rev: 0 }, mute: false, music: 'pop', vol: 0.6, v: 5 });
-let S = (() => { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s && s.day) { const m = { ...fresh(), ...s }; if (s.queue) for (const c in s.queue) for (const q of s.queue[c]) m.cash += q.cost || 0; delete m.queue; delete m.stock; if (!(s.v >= 2)) m.seen = false; if (!(s.v >= 4) && m.day > 1) { m.stars += 8; m.gift = true; } if (!(s.v >= 5)) { m.life = { ...m.life }; m.stars += m.ach.reduce((n, id) => n + ({ rush: 1, soldout: 1, zero: 1, half: 1, sixty: 2, dream: 2, full: 2 }[id] || 0), 0); } delete m.bonus; m.v = 5; m.skills = m.skills.map((k) => ({ mia: 'daniel', amir: 'haikal', chloe: 'anis' }[k] || k)); // saves from the batch-cooking version
+const fresh = () => ({ cash: 150, day: 1, stars: 0, skills: [], pantry: {}, value: {}, lastStock: null, tier: 1, level: 0, venue: 'street', venues: ['street'], machines: {}, ach: [], served: {}, bused: 0, best: 0, life: { served: 0, rev: 0 }, mute: false, music: 'pop', vol: 0.6, jukebox: false, songs: [], deco: 'pink', decos: ['pink'], v: 6 });
+let S = (() => { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s && s.day) { const m = { ...fresh(), ...s }; if (s.queue) for (const c in s.queue) for (const q of s.queue[c]) m.cash += q.cost || 0; delete m.queue; delete m.stock; if (!(s.v >= 2)) m.seen = false; if (!(s.v >= 4) && m.day > 1) { m.stars += 8; m.gift = true; } if (!(s.v >= 5)) { m.life = { ...m.life }; m.stars += m.ach.reduce((n, id) => n + ({ rush: 1, soldout: 1, zero: 1, half: 1, sixty: 2, dream: 2, full: 2 }[id] || 0), 0); } delete m.bonus; if (m.music !== 'off' && m.music !== 'pop' && !(m.jukebox && m.songs.includes(m.music))) m.music = 'pop'; m.v = 6; m.skills = m.skills.map((k) => ({ mia: 'daniel', amir: 'haikal', chloe: 'anis' }[k] || k)); // saves from the batch-cooking version
     for (const k of ['pantry', 'value', 'served']) for (const id in m[k]) if (!BY_ID[id]) delete m[k][id]; for (const c in m.queue) m.queue[c] = m.queue[c].filter((q) => BY_ID[q.id]); return m; } } catch (e) { /* corrupt or blocked storage: start fresh */ } return fresh(); })();
 const KEEP = ['ach', 'stars', 'served', 'bused', 'mute', 'music', 'vol'];
 const save = () => { try { let o = S; if (snap) { o = JSON.parse(snap); KEEP.forEach((k) => { o[k] = S[k]; }); } localStorage.setItem(SAVE_KEY, JSON.stringify(o)); } catch (e) { /* private mode */ } }; // mid-service, only trophies and settings are written
@@ -1202,10 +1245,12 @@ const has = (id) => S.skills.includes(id);
 const avgCost = (id) => (S.pantry[id] ? S.value[id] / S.pantry[id] : unitCost(BY_ID[id]));
 
 const SKILLS = [
-  { name: "Zatil's Mastery", tone: 'pink', nodes: [['sneakers', 'Velvet Sneakers I', '+20% Zatil walk speed', 'shoe'], ['tray3', '3-Slot Golden Tray', 'Carry 3 dishes or cups at once instead of 2', 'tray'], ['latte', 'Latte Art Flourish', '+25% tips on every order Zatil delivers', 'heart'], ['aura', 'Blossom Rush Aura', 'Seated guests near Zatil lose 30% less patience', 'flower']] },
-  { name: 'Hiring & Teamwork', tone: 'blue', nodes: [['daniel', 'Hire Daniel', 'Clears tables. Plays on his phone for 3 seconds when the cafe is packed', 'p60'], ['haikal', 'Hire Haikal', 'Serves dishes. Sulks in a corner for 2 seconds when it gets too busy', 'p61'], ['anis', 'Hire Anis', 'Cooks Tier 1 orders by herself. Swears under pressure and sneaks 2-second phone breaks', 'p62'], ['anggun', 'Hire Anggun', 'Serves dishes and clears tables. Sits down for 2 seconds when tired', 'p117'], ['aidid', 'Hire Aidid', 'Serves dishes and clears tables. Good with machines', 'p118'], ['sync', 'Synchronized Shift', '+35% movement and task speed for all hired staff', 'bolt']] },
-  { name: 'Kitchen Craft', tone: 'lilac', nodes: [['batch', 'Batch Efficiency', '−25% cooking time across all 60 items', 'clock'], ['beans', 'Wholesale Blossom Beans', '−15% ingredient cost on the whole menu', 'bean'], ['seal', 'Freshness Seal', 'Halves end-of-day spoilage losses', 'seal'], ['display', 'Signature Display Case', '+20% sell price on all stocked items', 'tag']] },
+  { name: "Zatil's Mastery", tone: 'pink', nodes: [['sneakers', 'Velvet Sneakers I', '+20% Zatil walk speed', 'shoe'], ['tray3', '3-Slot Golden Tray', 'Carry 3 dishes or cups at once instead of 2', 'tray'], ['latte', 'Latte Art Flourish', '+25% tips on every order Zatil delivers', 'heart'], ['aura', 'Blossom Rush Aura', 'Seated guests near Zatil lose 30% less patience', 'flower'], ['patience', 'Extended Queue Patience', 'Every 4 seconds while guests wait: 15% chance that all patience bars slow right down for 3 seconds', 'clock'], ['vip', 'Critic Attraction', '15% chance each day that a VIP food critic visits. They order your most expensive dishes, but their patience runs out 30% faster', 'crown']] },
+  { name: 'Hiring & Teamwork', tone: 'blue', nodes: [['daniel', 'Hire Daniel', 'Clears tables. Plays on his phone for 3 seconds when the cafe is packed', 'p60'], ['haikal', 'Hire Haikal', 'Serves dishes. Sulks in a corner for 2 seconds when it gets too busy', 'p61'], ['anis', 'Hire Anis', 'Cooks Tier 1 orders by herself. Swears under pressure and sneaks 2-second phone breaks', 'p62'], ['anggun', 'Hire Anggun', 'Serves dishes and clears tables. Sits down for 2 seconds when tired', 'p117'], ['aidid', 'Hire Aidid', 'Serves dishes and clears tables. Good with machines, but likes to loiter. Bring Zatil near him to get him working again', 'p118'], ['sync', 'Synchronized Shift', '+35% movement and task speed for all hired staff', 'bolt']] },
+  { name: 'Kitchen Craft', tone: 'lilac', nodes: [['batch', 'Batch Efficiency', '−25% cooking time across all 60 items', 'clock'], ['beans', 'Wholesale Blossom Beans', '−15% ingredient cost on the whole menu', 'bean'], ['seal', 'Freshness Seal', 'Halves end-of-day spoilage losses', 'seal'], ['display', 'Signature Display Case', '+20% sell price on all stocked items', 'tag'], ['crowd', 'Peak Hour Crowd Control', '30% chance that guests stay when their patience runs out, if every table is taken', 'people'], ['slots', 'Bonus Slot Machine', 'Earn all 3 closing stars to spin at the end of the day. Win 1.5×, 2× or 5× the day\'s sales', 'slot']] },
 ];
+/* Stars for each skill, in order down the branch. The last price repeats if a branch is longer. */
+const SKILL_COST = [2, 4, 6, 8, 10], skillCost = (id, i) => (id === 'sync' ? 1 : SKILL_COST[Math.min(i, SKILL_COST.length - 1)]);
 function award(id, quiet) { if (S.ach.includes(id)) return; const a = ACH.find((x) => x.id === id); S.ach.push(id); S.stars += a.stars; if (D) { D.awards.push(id); D.stars += a.stars; } save(); if (!quiet) { toast(a); sfx('fanfare'); } }
 /* All-time totals live in S.life. A running shift counts straight away and is added for good when the day closes. */
 const LIFE = ['served', 'perfect', 'tips', 'Beverages', 'Baked', 'Food'];
@@ -1218,7 +1263,7 @@ function checkTrophies() {
   const many = won.length > 4; won.forEach((a) => award(a.id, many)); // an older save can earn a lot at once: one message instead of a long queue
   if (many) { sfx('fanfare'); toastSmall(`${won.length} trophies earned: +${won.reduce((n, a) => n + a.stars, 0)} stars`); } if (mode === 'prep') renderSheet();
 }
-const cardBonus = (kind) => CARDS.reduce((n, c) => n + (c.fx === kind && S.ach.includes(c.trophy) ? c.v : 0), 0); // small permanent bonus from unlocked pictures
+const cardBonus = (kind) => CARDS.reduce((n, c) => n + (c.fx === kind && S.ach.includes(c.trophy) ? c.v : 0), 0); // small permanent bonus from unlocked portraits
 
 /* ---- Morning stock: buying ingredients, one portion at a time ---- */
 function buyStock(id, n) { // returns how many portions were bought
@@ -1235,6 +1280,7 @@ const ICON = {
   shoe: '<path d="M3 15v3h18v-1.5c0-2-2-2.8-4.5-3.3L12 10l-2-4H7l.5 5L3 12.5z"/><path d="M12.5 10.5 11 12m4-.3L13.7 13"/>', tray: '<path d="M2 17h20M4.5 17a7.5 7.5 0 0 1 15 0M12 9.500V7.500"/>', heart: '<path d="M12 20S4 15 4 9.300A4.200 4.200 0 0 1 12 7.500a4.200 4.200 0 0 1 8 1.800C20 15 12 20 12 20z"/>',
   flower: '<circle cx="12" cy="12" r="2.500"/><circle cx="12" cy="6.500" r="3"/><circle cx="17.300" cy="10.300" r="3"/><circle cx="15.300" cy="16.500" r="3"/><circle cx="8.700" cy="16.500" r="3"/><circle cx="6.700" cy="10.300" r="3"/>', bolt: '<path d="M13 2 5 13.500h6L10 22l8.500-12h-6z"/>', clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>',
   bean: '<ellipse cx="12" cy="12" rx="6" ry="8.500" transform="rotate(35 12 12)"/><path d="M8 18c1-4 7-8 8-12"/>', seal: '<path d="M12 3 5 6v5.500c0 4.500 3 7.800 7 9.500 4-1.700 7-5 7-9.500V6z"/><path d="m9 12 2.200 2.200L15.500 10"/>', tag: '<path d="M3.500 12.500V4.500h8l9 9-7.500 7.500z"/><circle cx="8" cy="9" r="1.400"/>',
+  crown: '<path d="M4 18h16M4.500 15 3 7l5 3.500L12 5l4 5.500L21 7l-1.500 8z"/>', zzz: '<path d="M4 11h6l-6 8h6M13 4h7l-7 8h7"/>', people: '<circle cx="9" cy="8" r="3.200"/><path d="M3 19c0-3.500 2.500-5.500 6-5.500s6 2 6 5.500M15.500 5.200a3.200 3.200 0 0 1 0 5.700M17.500 14c2.200.7 3.500 2.500 3.500 5"/>', slot: '<rect x="3" y="6" width="15" height="13" rx="2.500"/><path d="M8 6v13M13 6v13M18 14h3V6"/><circle cx="21" cy="5" r="1.200"/>', note: '<path d="M9 18V6l11-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/>', plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>',
   star: '<path d="m12 3 2.700 5.700 6.300.8-4.600 4.300 1.200 6.200-5.600-3-5.600 3 1.200-6.200L3 9.500l6.300-.8z"/>', lock: '<rect x="5" y="11" width="14" height="9" rx="2.500"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', close: '<path d="M6 6l12 12M18 6 6 18"/>', gear: '<circle cx="12" cy="12" r="3.200"/><path d="M12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M18.700 5.300l-2.100 2.100M7.400 16.600l-2.100 2.100"/>',
   pause: '<path d="M8.500 5v14M15.500 5v14"/>', check: '<path d="m5 12.500 4.500 4.500L19 7.500"/>', view: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', trophy: '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 5.500H4c0 3 1 4.500 3.500 5M17 5.500h3c0 3-1 4.500-3.500 5M12 14v3.500M8.500 20h7l-1-2.500h-5z"/>', plate: '<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4.500"/>',
 };
@@ -1263,14 +1309,16 @@ function audio() { if (!AC) { try { AC = new (window.AudioContext || window.webk
 const TONES = { add: [[784, 1047], 0.05, 0.06], tap: [[660], 0.05, 0.05], pop: [[520, 780], 0.07, 0.06], ready: [[880, 1175], 0.09, 0.05], serve: [[587, 740, 880], 0.08, 0.06], cash: [[988, 1319, 1568], 0.07, 0.05], clink: [[1400, 1050], 0.04, 0.04], splash: [[420, 330, 260], 0.06, 0.05], bell: [[1319, 1047], 0.13, 0.035], sad: [[330, 262], 0.16, 0.06], open: [[523, 659, 784, 1047], 0.11, 0.06], fanfare: [[659, 784, 988, 1319], 0.12, 0.06] };
 function sfx(n) { if (S.mute || !AC || AC.state !== 'running') return; const [f, d, v] = TONES[n]; f.forEach((hz, i) => { const t = AC.currentTime + i * d, o = AC.createOscillator(), g = AC.createGain(); o.type = n === 'sad' ? 'triangle' : 'sine'; o.frequency.value = hz; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + d * 2.4); o.connect(g).connect(AC.destination); o.start(t); o.stop(t + d * 2.5); }); }
 
-/* ---- Music: three small arrangements played by the synth, so there are no audio files to load ----
+/* ---- Music: five small arrangements played by the synth, so there are no audio files to load ----
  * pop:       original tune, C major, 112 bpm
  * musical:   original show tune, swung, with a key change up a tone for the reprise
+ * jazz:      original Malay jazz tune, D minor, swung, clarinet over walking bass and brushes
+ * rock:      original rock ballad, A minor, 70 bpm, clean picking that builds to a big guitar chorus
  * classical: Bach's Prelude in C (BWV 846, opening) then Pachelbel's Canon in D, both public domain */
 const NOTE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const midi = (n) => { const m = /^([A-G])([#b]?)(-?\d)$/.exec(n); return NOTE[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + (+m[3] + 1) * 12; };
 const line = (str, at = 0, up = 0) => { const out = []; let t = at; for (const w of str.trim().split(/[\s|]+/)) { const [n, d] = w.split(':'), L = +d; if (n !== '-') out.push([t, midi(n) + up, L]); t += L; } return out; };
-const CH = { '': [0, 4, 7], m: [0, 3, 7], 7: [0, 4, 7, 10], m7: [0, 3, 7, 10], maj7: [0, 4, 7, 11] };
+const CH = { '': [0, 4, 7], m: [0, 3, 7], 7: [0, 4, 7, 10], m7: [0, 3, 7, 10], maj7: [0, 4, 7, 11], m6: [0, 3, 7, 9], m7b5: [0, 3, 6, 10] };
 const chord = (c) => { const m = /^([A-G][#b]?)(.*)$/.exec(c), root = midi(`${m[1]}3`); return { root, notes: CH[m[2]].map((i) => { let n = root + i; while (n < 55) n += 12; while (n > 67) n -= 12; return n; }).sort((a, b) => a - b) }; };
 const SONGS = {
   pop() {
@@ -1305,6 +1353,40 @@ const SONGS = {
     };
     sect(cE, null, 0); sect(cA, A, 0, 'clar'); sect(cA, A, 0, 'piano'); sect(cB, B, 0, 'clar', true); sect(cA, A, 0, 'clar'); sect(cT, 'B4:1 D5:1 E5:1 G#5:1 | B5:3 -:1', 0, 'piano'); sect(cA, A, 2, 'clar', true); return { bpm: 132, len: t, ev };
   },
+  jazz() {
+    const ev = []; let t = 0;
+    const A = 'A4:1 D5:.67 E5:.33 F5:1.5 E5:.5 | D5:.67 F5:.33 D5:1 Bb4:2 | G4:1 C5:.67 D5:.33 E5:1.5 D5:.5 | C5:.67 E5:.33 C5:1 A4:2 | Bb4:1 D5:.67 F5:.33 A5:1.5 G5:.5 | G5:.67 F5:.33 E5:1 Bb4:2 | A4:.67 C#5:.33 E5:1 G5:.67 F5:.33 E5:1 | D5:3 -:1';
+    const B = 'Bb5:1.5 A5:.5 G5:1 F5:1 | E5:.67 G5:.33 E5:1 C5:2 | A5:1.5 G5:.5 F5:1 E5:1 | D5:.67 F5:.33 D5:1 A4:2 | Bb4:1 D5:1 G5:1 Bb5:1 | A5:.67 G5:.33 E5:1 Bb4:2 | C#5:1 E5:1 G5:1 Bb5:1 | A5:3 -:1';
+    const cA = ['Dm6', 'Gm7', 'C7', 'Fmaj7', 'Bbmaj7', 'Em7b5', 'A7', 'Dm6'], cB = ['Gm7', 'C7', 'Fmaj7', 'Dm7', 'Gm7', 'Em7b5', 'A7', 'A7'];
+    [[cA.slice(4)], [cA, A, 'clar'], [cA, A, 'clar'], [cB, B, 'violin'], [cA, A, 'clar'], [cA, A, 'piano', 12], [cB, B, 'clar'], [cA, A, 'violin'], [['Gm7', 'A7', 'Dm6', 'Dm6']]].forEach(([cs, mel, lead, up = 0]) => {
+      if (mel) line(mel, t, up).forEach(([a, n, d]) => { const q = d < 0.6 ? a : a + 0.02; ev.push([q, lead, n, d * 0.93, lead === 'violin' ? 0.42 : 0.55]); if (up) ev.push([q, 'piano', n - 12, d, 0.3]); });
+      cs.forEach((c, b) => {
+        const { root, notes } = chord(c), o = t + b * 4, r = root > 52 ? root - 24 : root - 12, nx = chord(cs[(b + 1) % cs.length]).root, nr = nx > 52 ? nx - 24 : nx - 12, third = /m/.test(c.replace('maj', '')) ? 3 : 4, five = c.includes('b5') ? 6 : 7;
+        [r, r + third, r + five, nr + (nr > r ? -1 : 1)].forEach((n, i) => ev.push([o + i, 'bass', n, 0.8, i % 2 ? 0.75 : 0.9])); // walks up to the next chord
+        [[0, 0.5], [1.67, 0.3], [b % 2 ? 3 : 2.67, 0.4]].forEach(([q, d]) => notes.forEach((n) => ev.push([o + q, 'piano', n, d, 0.26])));
+        [0, 1, 1.67, 2, 3, 3.67].forEach((q, i) => ev.push([o + q, 'hat', 0, 0, i % 3 ? 0.2 : 0.13])); [1, 3].forEach((q) => ev.push([o + q, 'brush', 0, 0, 0.42])); if (b % 4 === 3) ev.push([o + 3.67, 'brush', 0, 0, 0.3]);
+        if (mel) notes.slice(0, 3).forEach((n) => ev.push([o, 'strings', n, 3.9, 0.1]));
+      }); t += cs.length * 4;
+    }); return { bpm: 112, len: t, ev };
+  },
+  rock() {
+    const ev = []; let t = 0;
+    const V = 'E5:1.5 D5:.5 C5:1 A4:1 | C5:1.5 A4:.5 C5:2 | G4:1 C5:1 E5:1.5 D5:.5 | D5:3 B4:1 | E5:1.5 D5:.5 C5:1 E5:1 | A5:1.5 G5:.5 F5:2 | E5:1 D5:1 C5:1 B4:1 | A4:3 -:1';
+    const C = 'A5:1 A5:.5 G5:.5 A5:1 C6:1 | B5:1.5 A5:.5 G5:2 | C6:1 B5:.5 A5:.5 E5:2 | G5:1 E5:1 G5:2 | A5:1 G5:.5 F5:.5 A5:1 C6:1 | D6:1.5 C6:.5 B5:2 | C6:1.5 B5:.5 G5:2 | G#5:2 B5:2';
+    const S1 = 'A5:.5 C6:.5 E6:1.5 D6:.5 C6:1 | A5:.5 C6:.5 F6:2 E6:1 | G5:.5 C6:.5 E6:1 G6:1 E6:1 | D6:2.5 B5:.5 D6:1 | E6:1 D6:.5 C6:.5 A5:.5 C6:.5 E6:1 | F6:1.5 E6:.5 C6:2 | D6:.5 E6:.5 D6:.5 B5:.5 G5:1 B5:1 | A5:4';
+    const cV = ['Am', 'F', 'C', 'G', 'Am', 'F', 'G', 'Am'], cC = ['F', 'G', 'Am', 'C', 'F', 'G', 'C', 'E7'];
+    [[cV.slice(0, 4), null, '', 0], [cV, V, 'piano', 0], [cV, V, 'clar', 1], [cC, C, 'violin', 2], [cV, S1, 'gtr', 2], [cC, C, 'violin', 2], [cV, V, 'piano', 0], [['F', 'G', 'Am', 'Am'], null, '', 0]].forEach(([cs, mel, lead, big]) => {
+      if (mel) line(mel, t).forEach(([a, n, d]) => { ev.push([a, lead, n, d * 0.95, lead === 'gtr' ? 0.36 : lead === 'violin' ? 0.46 : 0.6]); if (big === 2 && lead !== 'gtr') ev.push([a, 'piano', n, d, 0.35]); });
+      cs.forEach((c, b) => {
+        const { root, notes } = chord(c), o = t + b * 4, r = root > 52 ? root - 24 : root - 12, up = [...notes.slice(0, 3), notes[0] + 12];
+        [0, 1, 2, 3, 2, 1, 2, 1].forEach((k, i) => ev.push([o + i * 0.5, 'pluck', up[k], 0.9, big ? 0.3 : 0.42])); // picked guitar
+        if (big) { ev.push([o, 'bass', r, 1.4, 0.9]); ev.push([o + 1.5, 'bass', r, 0.5, 0.7]); ev.push([o + 2, 'bass', r, 1.4, 0.85]); ev.push([o + 3.5, 'bass', r + 7, 0.4, 0.6]); [0, 2.5].forEach((q) => ev.push([o + q, 'kick', 0, 0, 0.85])); [1, 3].forEach((q) => ev.push([o + q, 'snare', 0, 0, big > 1 ? 0.7 : 0.45])); for (let q = 0; q < 8; q++) ev.push([o + q / 2, 'hat', 0, 0, q % 2 ? 0.16 : 0.26]); }
+        else ev.push([o, 'bass', r, 3, 0.6]);
+        if (big > 1) { [r + 12, r + 19, r + 24].forEach((n) => ev.push([o, 'gtr', n, 3.85, 0.13])); notes.slice(0, 3).forEach((n) => ev.push([o, 'strings', n, 3.9, 0.17])); if (!b) ev.push([o, 'crash', 0, 0, 0.7]); } else notes.slice(0, 3).forEach((n) => ev.push([o, 'strings', n, 3.9, 0.1]));
+        if (big && b === 7) [2, 2.5, 3, 3.25, 3.5, 3.75].forEach((q, i) => ev.push([o + q, 'snare', 0, 0, 0.3 + i * 0.07]));
+      }); t += cs.length * 4;
+    }); ['A2', 'E3', 'A3', 'C4', 'E4'].forEach((n, i) => ev.push([t + i * 0.1, 'pluck', midi(n), 3, 0.42])); return { bpm: 70, len: t + 5, ev };
+  },
   classical() {
     const ev = []; let t = 0;
     const bach = 'C4 E4 G4 C5 E5|C4 D4 A4 D5 F5|B3 D4 G4 D5 F5|C4 E4 G4 C5 E5|C4 E4 A4 E5 A5|C4 D4 F#4 A4 D5|B3 D4 G4 D5 G5|B3 C4 E4 G4 C5|A3 C4 E4 G4 C5|D3 A3 D4 F#4 C5|G3 B3 D4 G4 B4|G3 Bb3 E4 G4 C#5|F3 A3 D4 A4 D5|F3 Ab3 D4 F4 B4|E3 G3 C4 G4 C5|E3 F3 A3 C4 F4|D3 F3 A3 C4 F4|G2 D3 G3 B3 F4|C3 E3 G3 C4 E4';
@@ -1321,7 +1403,7 @@ const SONGS = {
 };
 const music = (() => {
   let bus = null, noise, waves, song = null, id = 'off', i = 0, t0 = 0, timer = 0, songGain = null; const built = {};
-  const LEVEL = 1.5, TRIM = { pop: 1, musical: 1, classical: 1.9 };
+  const LEVEL = 1.5, TRIM = { pop: 1, musical: 1, classical: 1.9, jazz: 1.15, rock: 1.1 };
   function setup() {
     bus = AC.createGain(); bus.gain.value = S.vol * LEVEL; const cmp = AC.createDynamicsCompressor(); cmp.threshold.value = -16; cmp.ratio.value = 3; bus.connect(cmp); cmp.connect(AC.destination);
     const n = Math.floor(AC.sampleRate * 1.7), ir = AC.createBuffer(2, n, AC.sampleRate); for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let k = 0; k < n; k++) d[k] = (Math.random() * 2 - 1) * (1 - k / n) ** 3; }
@@ -1330,15 +1412,15 @@ const music = (() => {
     const w = (a) => AC.createPeriodicWave(new Float32Array(a.length + 1), new Float32Array([0, ...a])); waves = { piano: w([1, 0.5, 0.25, 0.14, 0.07, 0.04]), clar: w([1, 0.06, 0.5, 0.05, 0.22, 0.03, 0.1]), bow: w([1, 0.55, 0.4, 0.26, 0.18, 0.12, 0.08, 0.05]) };
   }
   /* name: [wave, attack, decay (0 = sustained), release, lowpass Hz, detune] */
-  const INST = { piano: ['piano', 0.006, 1.3, 0.25, 3600, 0], bell: ['sine', 0.004, 0.55, 0.12, 6000, 0], whistle: ['sine', 0.05, 0, 0.12, 5000, 0], clar: ['clar', 0.035, 0, 0.09, 2400, 0], strings: ['bow', 0.14, 0, 0.35, 2100, 7], violin: ['bow', 0.1, 0, 0.3, 2900, 5], cello: ['bow', 0.09, 0, 0.3, 1100, 6], bass: ['triangle', 0.01, 0.6, 0.08, 900, 0], uke: ['triangle', 0.004, 0.28, 0.06, 3200, 0], pluck: ['piano', 0.005, 0.5, 0.1, 2600, 0] };
+  const INST = { piano: ['piano', 0.006, 1.3, 0.25, 3600, 0], bell: ['sine', 0.004, 0.55, 0.12, 6000, 0], whistle: ['sine', 0.05, 0, 0.12, 5000, 0], clar: ['clar', 0.035, 0, 0.09, 2400, 0], strings: ['bow', 0.14, 0, 0.35, 2100, 7], violin: ['bow', 0.1, 0, 0.3, 2900, 5], cello: ['bow', 0.09, 0, 0.3, 1100, 6], bass: ['triangle', 0.01, 0.6, 0.08, 900, 0], uke: ['triangle', 0.004, 0.28, 0.06, 3200, 0], pluck: ['piano', 0.005, 0.5, 0.1, 2600, 0], gtr: ['sawtooth', 0.02, 0, 0.22, 1800, 9] };
   function drum(n, t, v) {
     if (n === 'kick') { const o = AC.createOscillator(), g = AC.createGain(); o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(46, t + 0.11); g.gain.setValueAtTime(v * 0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2); o.connect(g).connect(songGain); o.start(t); o.stop(t + 0.22); return; }
-    const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(), [type, hz, len] = { hat: ['highpass', 7500, 0.05], clap: ['bandpass', 1700, 0.13], brush: ['bandpass', 3200, 0.16] }[n]; s.buffer = noise; f.type = type; f.frequency.value = hz; g.gain.setValueAtTime(v * 0.3, t); g.gain.exponentialRampToValueAtTime(0.0008, t + len); s.connect(f).connect(g).connect(songGain); s.start(t); s.stop(t + len + 0.02);
+    const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(), [type, hz, len] = { hat: ['highpass', 7500, 0.05], clap: ['bandpass', 1700, 0.13], brush: ['bandpass', 3200, 0.16], snare: ['bandpass', 1500, 0.2], crash: ['highpass', 5200, 0.29] }[n]; s.buffer = noise; f.type = type; f.frequency.value = hz; g.gain.setValueAtTime(v * 0.3, t); g.gain.exponentialRampToValueAtTime(0.0008, t + len); s.connect(f).connect(g).connect(songGain); s.start(t); s.stop(t + len + 0.02);
   }
   function note(n, t, m, dur, v) {
     if (!INST[n]) return drum(n, t, v); const [wave, at, dec, rel, lp, det] = INST[n], hz = 440 * 2 ** ((m - 69) / 12), g = AC.createGain(), f = AC.createBiquadFilter(), pk = v * 0.22, end = t + (dec ? Math.max(dur, dec) : dur) + rel; f.type = 'lowpass'; f.frequency.value = lp;
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(pk, t + at); if (dec) g.gain.exponentialRampToValueAtTime(0.0006, end); else { g.gain.setValueAtTime(pk, Math.max(t + at, t + dur - 0.02)); g.gain.linearRampToValueAtTime(0.0001, end); }
-    f.connect(g); g.connect(songGain); const osc = (h, cents, lv) => { const o = AC.createOscillator(); waves[wave] ? o.setPeriodicWave(waves[wave]) : (o.type = wave); o.frequency.value = h; o.detune.value = cents; if (lv < 1) { const q = AC.createGain(); q.gain.setValueAtTime(lv, t); q.gain.exponentialRampToValueAtTime(0.001, t + 0.12); o.connect(q).connect(f); } else o.connect(f); if (n === 'whistle' || n === 'violin') { o.detune.setValueAtTime(cents, t); for (let k = 0.22; k < dur; k += 0.09) o.detune.linearRampToValueAtTime(cents + (Math.round(k / 0.09) % 2 ? 11 : -11), t + k); } o.start(t); o.stop(end + 0.02); };
+    f.connect(g); g.connect(songGain); const osc = (h, cents, lv) => { const o = AC.createOscillator(); waves[wave] ? o.setPeriodicWave(waves[wave]) : (o.type = wave); o.frequency.value = h; o.detune.value = cents; if (lv < 1) { const q = AC.createGain(); q.gain.setValueAtTime(lv, t); q.gain.exponentialRampToValueAtTime(0.001, t + 0.12); o.connect(q).connect(f); } else o.connect(f); if (n === 'whistle' || n === 'violin' || n === 'gtr') { o.detune.setValueAtTime(cents, t); for (let k = 0.22; k < dur; k += 0.09) o.detune.linearRampToValueAtTime(cents + (Math.round(k / 0.09) % 2 ? 11 : -11), t + k); } o.start(t); o.stop(end + 0.02); };
     osc(hz, det, 1); if (det) osc(hz, -det, 1); if (n === 'bell') osc(hz * 4, 0, 0.3);
   }
   function tick() {
@@ -1376,8 +1458,9 @@ function layout() {
 }
 function updateCamera(dt, snap) {
   const r = view.region, rw = Math.max(80, r.r - r.l), rh = Math.max(80, r.b - r.t), [a, b, c, d] = BOUNDS, fit = Math.min(rw / (b - a), rh / (d - c)), k = snap ? 1 : 1 - Math.exp(-dt * 5);
-  const want = fit * (mode === 'open' || mode === 'closing' ? view.base * view.user : 1), [zu, zv] = proj(zatil.pos.x, 0.8, zatil.pos.z); view.s = lerp(view.s, want, k);
-  const mu = Math.max(0, (b - a - rw / view.s) / 2), mv = Math.max(0, (d - c - rh / view.s) / 2), cu = (a + b) / 2, cv = (c + d) / 2; view.pu = clamp(view.pu, -mu * 2, mu * 2); view.pv = clamp(view.pv, -mv * 2, mv * 2);
+  const busy = live(), roam = busy ? 0 : 2.5, want = fit * view.base * view.user, [zu, zv] = busy ? proj(zatil.pos.x, 0.8, zatil.pos.z) : [(a + b) / 2, (c + d) / 2]; // mornings: free to look around
+  view.s = lerp(view.s, want, k);
+  const mu = Math.max(0, (b - a - rw / view.s) / 2) + roam, mv = Math.max(0, (d - c - rh / view.s) / 2) + roam, cu = (a + b) / 2, cv = (c + d) / 2; { const f = busy ? 2 : 1; view.pu = clamp(view.pu, -mu * f, mu * f); view.pv = clamp(view.pv, -mv * f, mv * f); }
   view.u = lerp(view.u, clamp(zu + view.pu, cu - mu, cu + mu), k); view.v = lerp(view.v, clamp(zv + view.pv, cv - mv, cv + mv), k); if (zatil.path && !drag) { view.pu *= 1 - k * 0.5; view.pv *= 1 - k * 0.5; }
   const px = lerp(view.px ?? (r.l + r.r) / 2, (r.l + r.r) / 2, k), py = lerp(view.py ?? (r.t + r.b) / 2, (r.t + r.b) / 2, k); view.px = px; view.py = py;
   const S2 = Math.SQRT1_2, S6 = 1 / Math.sqrt(6), S3 = 1 / Math.sqrt(3) * 40; camera.position.set(view.u * S2 - view.v * S6 + S3, view.v * 2 * S6 + S3, -view.u * S2 - view.v * S6 + S3); camera.rotation.order = 'YXZ'; camera.rotation.set(-Math.atan(Math.SQRT1_2), PI / 4, 0);
@@ -1392,17 +1475,18 @@ function buildPickables() {
   const mat = new THREE.MeshBasicMaterial({ visible: false }), add = (w, h, d, x, y, z, k) => { const m = new THREE.Mesh(box(w, h, d), mat); m.position.set(x, y, z); m.userData = k; m.updateMatrixWorld(); scene.add(m); pickables.push(m); };
   add(6.8, 1.5, 1.3, -1.7, 0.75, -3.85, { kind: 'counter' }); add(2.8, 1.5, 1.3, 4.3, 0.75, -4.95, { kind: 'sink' }); TABLES.forEach((t) => add(2.5, 1.3, 1.5, t.x, 0.65, t.z, { kind: 'table', t })); add(X1 - X0, 0.02, Z1 - Z0, (X0 + X1) / 2, -0.01, (Z0 + Z1) / 2, { kind: 'floor' });
 }
-function tapAt(px, py) { ray.setFromCamera(new THREE.Vector2(px / view.W * 2 - 1, -(py / view.H) * 2 + 1), camera); const hit = ray.intersectObjects(pickables, false)[0]; if (!hit) return; const k = { ...hit.object.userData }; if (k.kind === 'floor') { k.x = hit.point.x; k.z = hit.point.z; } if (k.kind === 'table') tapTable(k.t); else if (k.kind === 'counter') tapCounter(); else queueTarget(k); }
+function tapAt(px, py) { if (loitering()) { const p = staff.aidid.pos, [x, y] = toScreen(p.x, 0.8, p.z); if (Math.abs(px - x) < 26 && Math.abs(py - y) < 44) return act('wake'); } ray.setFromCamera(new THREE.Vector2(px / view.W * 2 - 1, -(py / view.H) * 2 + 1), camera); const hit = ray.intersectObjects(pickables, false)[0]; if (!hit) return; const k = { ...hit.object.userData }; if (k.kind === 'floor') { k.x = hit.point.x; k.z = hit.point.z; } if (k.kind === 'table') tapTable(k.t); else if (k.kind === 'counter') tapCounter(); else queueTarget(k); }
+const zoomTo = (f) => clamp(view.user * f, 0.7, live() ? 2.2 : 4.5);
 const ptr = new Map(); let drag = false, pinch = 0;
 canvas.addEventListener('pointerdown', (e) => { audio(); ptr.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY }); if (ptr.size === 1) drag = false; else { drag = true; pinch = 0; } canvas.setPointerCapture?.(e.pointerId); });
 canvas.addEventListener('pointermove', (e) => {
   const p = ptr.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
-  if (ptr.size === 2) { const [a, b] = [...ptr.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) view.user = clamp(view.user * d / pinch, 0.7, 2); pinch = d; }
+  if (ptr.size === 2) { const [a, b] = [...ptr.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) view.user = zoomTo(d / pinch); pinch = d; view.pu -= dx / 2 / view.s; view.pv += dy / 2 / view.s; }
   else if (drag || Math.hypot(p.x - p.sx, p.y - p.sy) > 12) { drag = true; view.pu -= dx / view.s; view.pv += dy / view.s; }
 });
 const up = (e) => { const p = ptr.get(e.pointerId); ptr.delete(e.pointerId); if (p && !drag && !ptr.size && e.type === 'pointerup') tapAt(p.x, p.y); if (!ptr.size) { drag = false; pinch = 0; } };
 canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
-canvas.addEventListener('wheel', (e) => { view.user = clamp(view.user * Math.exp(-e.deltaY * 0.001), 0.7, 2); }, { passive: true });
+canvas.addEventListener('wheel', (e) => { view.user = zoomTo(Math.exp(-e.deltaY * 0.001)); }, { passive: true });
 addEventListener('keydown', (e) => { if (e.target instanceof HTMLInputElement) return; if (/^(Key[WASD]|Arrow)/.test(e.code)) { keys.add(e.code); if (mode === 'open' || mode === 'closing') e.preventDefault(); } if (prep && /^Digit[1-8]$/.test(e.code)) { const b = document.querySelectorAll('#prep .board button')[+e.code.slice(5) - 1]; if (b && !b.disabled) b.click(); } if ((e.code === 'KeyE' || e.code === 'Space') && (mode === 'open' || mode === 'closing') && !paused && !e.repeat) { e.preventDefault(); keyInteract(); } if (e.code === 'Escape') { if ($('#modal').hidden) { if (mode === 'open' || mode === 'closing') act('pause'); } else if (mode !== 'summary') closeModal(); } });
 addEventListener('keyup', (e) => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
 ['gesturestart', 'dblclick'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault()));
@@ -1419,7 +1503,7 @@ function updateBubbles() {
   const live = mode === 'open' || mode === 'closing', r = view.region;
   TABLES.forEach((t, i) => {
     const B = bubs[i], p = t.party; let html = '', cls = 'bub', frac = 0;
-    if (live && p && p.state === 'waiting') { const need = p.orders.filter((o) => o.state !== 'served'); html = need.map((o) => `<span class="c-${BY_ID[o.item].category} s-${o.state}">${th(BY_ID[o.item].index)}</span>`).join(''); frac = clamp(p.patience / p.max, 0, 1); if (zatil.tray.some((d) => !d.dirty && need.some((o) => o.item === d.item))) cls += ' match'; if (frac < 0.3) cls += ' angry'; if (p.aura) cls += ' aura'; if (p.hold > 0) cls += ' held'; }
+    if (live && p && p.state === 'waiting') { const need = p.orders.filter((o) => o.state !== 'served'); html = need.map((o) => `<span class="c-${BY_ID[o.item].category} s-${o.state}">${th(BY_ID[o.item].index)}</span>`).join(''); frac = clamp(p.patience / p.max, 0, 1); if (zatil.tray.some((d) => !d.dirty && need.some((o) => o.item === d.item))) cls += ' match'; if (frac < 0.3) cls += ' angry'; if (p.aura) cls += ' aura'; if (p.hold > 0) cls += ' held'; if (D.slowT > 0) cls += ' slow'; if (p.vip) { cls += ' vip'; html = `<i class="crown">${ic('crown')}</i>${html}`; } }
     else if (live && p && p.state === 'thinking') { html = '<em>…</em>'; cls += ' mini'; } else if (live && t.dirty) { html = th(63); cls += ' mini dirty'; }
     const sig = html + cls; if (sig !== B.sig) { B.sig = sig; B.its.innerHTML = html; B.e.className = cls; B.e.hidden = !html; B.w = B.e.offsetWidth; B.h = B.e.offsetHeight; } if (!html) return;
     if (frac) { B.bar.style.transform = `scaleX(${frac.toFixed(3)})`; B.bar.style.background = moodCol(frac); }
@@ -1434,7 +1518,7 @@ function updateTags() {
   for (const a of all) {
     let t = tags.get(a); if (!t) { const e = document.createElement('div'); e.className = 'tag'; e.setAttribute('aria-hidden', 'true'); $('#tags').append(e); t = { e, sig: '' }; tags.set(a, t); }
     const fast = a.boost > 1 && live() && !a.mood && (a.path || a.work > 0), sig = `${a.say ? a.say.text + a.say.cls : ''}|${fast}`;
-    if (sig !== t.sig) { t.sig = sig; t.e.innerHTML = `${a.say ? `<q class="${a.say.cls}">${a.say.text}</q>` : ''}<b class="n-${a.id || 'zatil'}">${a.name}${fast ? ic('bolt') : ''}</b>`; t.w = t.e.offsetWidth; t.h = t.e.offsetHeight; }
+    if (sig !== t.sig) { t.sig = sig; t.e.innerHTML = `${a.say ? `<q class="${a.say.cls}"${a.say.cls === 'idle' ? ' data-act="wake"' : ''}>${a.say.text}</q>` : ''}<b class="n-${a.id || 'zatil'}">${a.name}${fast ? ic('bolt') : ''}</b>`; const top = a.say && a.say.cls === 'idle' ? '#alerts' : '#tags'; if (t.e.parentNode !== $(top)) $(top).append(t.e); t.w = t.e.offsetWidth; t.h = t.e.offsetHeight; }
     const [x, y] = toScreen(a.pos.x, (a.mood && a.mood.kind === 'sit' ? 1.2 : 1.58) * a.P.scale, a.pos.z); t.x = x > -30 && x < view.W + 30 ? clamp(x, t.w / 2 + 4, view.W - t.w / 2 - 4) : x; t.y = y; list.push(t);
   }
   list.sort((p, q) => q.y - p.y).forEach((t, i) => { // nearest first; the rest move up so names never cover each other
@@ -1472,7 +1556,7 @@ function projection() { let cost = 0, rev = 0, kinds = 0, units = 0; for (const 
 function renderSheet(reset) {
   if (mode !== 'prep') return; const body = $('#sheetBody'), y = body.scrollTop;
   document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.act === `tab:${ui.tab}`)); $('#skillDot').hidden = !SKILLS.some((b) => b.nodes.some((n, i) => canBuy(b, i))) && !STAFF_IDS.some((id) => [1, 2, 3].some((n) => canPerk(id, n)));
-  $('#sheetTop').innerHTML = ui.tab === 'prep' ? prepTop() : ui.tab === 'skills' ? segs('team', [['skills', 'Skills'], ['perks', 'Worker perks']]) : ui.tab === 'up' ? segs('up', [['machines', 'Machines'], ['reno', 'Renovation'], ['venues', 'Venues']]) : ''; body.innerHTML = ui.tab === 'prep' ? prepBody() : ui.tab === 'skills' ? (ui.team === 'perks' ? perksBody() : skillsBody()) : ui.tab === 'up' ? upgradeBody() : trophyBody(); $('#sheetFoot').innerHTML = ui.tab === 'prep' ? prepFoot() : ''; body.scrollTop = reset ? 0 : y;
+  $('#sheetTop').innerHTML = ui.tab === 'prep' ? prepTop() : ui.tab === 'skills' ? segs('team', [['skills', 'Skills'], ['perks', 'Worker perks']]) : ui.tab === 'up' ? segs('up', [['machines', 'Machines'], ['reno', 'Renovate'], ['venues', 'Venues'], ['deco', 'Deco'], ['music', 'Music']]) : ''; body.innerHTML = ui.tab === 'prep' ? prepBody() : ui.tab === 'skills' ? (ui.team === 'perks' ? perksBody() : skillsBody()) : ui.tab === 'up' ? upgradeBody() : trophyBody(); $('#sheetFoot').innerHTML = ui.tab === 'prep' ? prepFoot() : ''; body.scrollTop = reset ? 0 : y;
 }
 function prepTop() {
   const ok = stockTotal() > 0;
@@ -1523,35 +1607,53 @@ function perksBody() {
 function upgradeBody() {
   if (ui.up === 'machines') return `<p class="line top">Each machine improves its own dishes. Rare, then Epic, then Legendary.</p>${MACHINES.map((m, i) => { const g = S.machines[m.id] || 0, next = GRADES[g], show = Math.max(0, g - 1); return `<section class="mac ${g ? GRADES[g - 1].id : ''}"><header>${th(120 + show * 10 + i)}<div><b>${m.name}</b><div class="mix">${m.items.map((id) => `<span class="${BY_ID[id].tier > S.tier ? 'off' : ''}" title="${BY_ID[id].name}">${th(BY_ID[id].index)}</span>`).join('')}</div></div></header><ol>${GRADES.map((q, k) => `<li class="${q.id}${k < g ? ' own' : ''}${k === g - 1 ? ' now' : ''}"><b>${k < g ? ic('check') : ''}${q.name}</b><small>${FX_TEXT[m.fx](m.v[k])}</small></li>`).join('')}</ol>${next ? `<button class="buy2 ${next.id}" data-act="mac:${m.id}" ${S.cash >= m.cost[g] ? '' : 'disabled'}>${g ? 'Upgrade to' : 'Buy'} ${next.name} · ${money(m.cost[g])}</button>` : '<p class="maxed">Fully upgraded</p>'}</section>`; }).join('')}`;
   if (ui.up === 'reno') return LEVELS.map((l, i) => `<section class="place ${i <= S.level ? 'own' : ''}"><div><b>${l.name}</b><small>${l.text}</small><small>${l.tables} tables · ${i ? `+${Math.round((l.guests - 1) * 100)}% guests · ` : ''}${l.ovens} dishes cook at once</small>${i ? `<small>Anis cooks ${Math.round((l.kitchen - 1) * 100)}% faster · guests wait ${l.wait}s longer</small>` : ''}</div>${i === S.level ? '<span class="owned">You are here</span>' : i < S.level ? `<span class="owned">${ic('check')}</span>` : i === S.level + 1 ? `<button class="cta sm" data-act="reno:${i}" ${S.cash >= l.cost ? '' : 'disabled'}>${money(l.cost).replace('.00', '')}</button>` : `<span class="lockd">${ic('lock')} ${money(l.cost).replace('.00', '')}</span>`}${i === S.level + 1 && S.cash < l.cost ? `<div class="pb"><i style="transform:scaleX(${(S.cash / l.cost).toFixed(3)})"></i></div>` : ''}</section>`).join('');
+  if (ui.up === 'deco') return starBar('Switch any time once unlocked') + DECOS.map((d) => { const own = S.decos.includes(d.id); return `<section class="place deco ${own ? 'own' : ''}"><span class="chips">${d.chips.map((c) => `<i style="background:${c}"></i>`).join('')}</span><div><b>${d.name}</b><small>${d.text}</small></div>${S.deco === d.id ? '<span class="owned">In use</span>' : `<button class="cta sm" data-act="deco:${d.id}" ${own || S.stars >= d.stars ? '' : 'disabled'}>${own ? 'Use' : `${d.stars} ${ic('star')}`}</button>`}</section>`; }).join('');
+  if (ui.up === 'music') return `<section class="place juke ${S.jukebox ? 'own' : ''}"><span class="disc">${ic('note')}</span><div><b>Jukebox</b><small>${S.jukebox ? 'Standing by the kitchen. Pick any song you own' : 'Lets you change the music. Songs are sold separately'}</small></div>${S.jukebox ? '<span class="owned">Installed</span>' : `<button class="cta sm" data-act="juke" ${S.cash >= JUKE_COST ? '' : 'disabled'}>${rm(JUKE_COST)}</button>`}${!S.jukebox && S.cash < JUKE_COST ? `<div class="pb"><i style="transform:scaleX(${(S.cash / JUKE_COST).toFixed(3)})"></i></div>` : ''}</section>${TRACKS.slice(1).map(([id, n, t]) => `<section class="place song ${canPlay(id) ? 'own' : ''}"><div><b>${n}</b><small>${t}</small></div>${canPlay(id) ? (S.music === id ? '<span class="owned">Playing</span>' : `<button class="cta sm" data-act="music:${id}">Play</button>`) : S.jukebox ? `<button class="cta sm" data-act="song:${id}" ${S.cash >= SONG_COST ? '' : 'disabled'}>${rm(SONG_COST)}</button>` : `<span class="lockd">${ic('lock')} ${rm(SONG_COST)}</span>`}</section>`).join('')}`;
   return starBar('Move any time once unlocked') + VENUES.map((v, i) => { const own = S.venues.includes(v.id), prev = !i || S.venues.includes(VENUES[i - 1].id); return `<section class="place venue v-${v.id} ${own ? 'own' : ''}"><div><b>${v.name}</b><small>${v.text}</small></div>${S.venue === v.id ? '<span class="owned">You are here</span>' : own ? `<button class="cta sm" data-act="venue:${v.id}">Move here</button>` : prev ? `<button class="cta sm" data-act="venue:${v.id}" ${S.stars >= v.stars ? '' : 'disabled'}>${v.stars} ${ic('star')}</button>` : `<span class="lockd">${ic('lock')} ${v.stars} stars</span>`}</section>`; }).join('');
 }
 function reveal(text) { save(); buildWorld(); syncStaff(); showSheet(false); view.px = undefined; renderSheet(true); sfx('fanfare'); toastSmall(text); for (let i = 0; i < 6; i++) puff(rand(X0 + 1, X1 - 1), 1.5, rand(Z0 + 1, Z1 - 1), pick(['#FFD65C', '#FF8DB8', '#FFFFFF']), 8, 2, 1.5); }
 
 /* ---- Skills & trophies ---- */
-const canBuy = (b, i) => S.stars > 0 && !has(b.nodes[i][0]) && (i === 0 || has(b.nodes[i - 1][0]));
+const canBuy = (b, i) => S.stars >= skillCost(b.nodes[i][0], i) && !has(b.nodes[i][0]) && (i === 0 || has(b.nodes[i - 1][0]));
 function skillsBody() {
   const sel = ui.node, B = sel && SKILLS.find((b) => b.nodes.some((n) => n[0] === sel)), i = B ? B.nodes.findIndex((n) => n[0] === sel) : -1, n = B && B.nodes[i];
   const own = n && has(n[0]), ok = n && canBuy(B, i);
-  return `${starBar('Earn 1 to 3 each day, plus trophies')}<div class="tree">${SKILLS.map((b) => `<section class="${b.tone}"><h3>${b.name}</h3>${b.nodes.map((k, j) => `<button class="node ${has(k[0]) ? 'own' : canBuy(b, j) ? 'can' : j && !has(b.nodes[j - 1][0]) ? 'locked' : ''}" data-act="node:${k[0]}" aria-pressed="${sel === k[0]}"><span>${ic(k[3])}${has(k[0]) ? `<i>${ic('check')}</i>` : ''}</span><small>${k[1]}</small></button>`).join('')}</section>`).join('')}</div>
-  <div class="detail">${n ? `<div><b>${n[1]}</b><p>${n[2]}</p></div>${own ? '<span class="owned">Unlocked</span>' : `<button class="cta sm" data-act="buy:${n[0]}" ${ok ? '' : 'disabled'}>${ok ? `Unlock for 1 ${ic('star')}` : i && !has(B.nodes[i - 1][0]) ? `Needs ${B.nodes[i - 1][1]}` : 'Need 1 star'}</button>`}` : '<p>Tap a skill to see what it does.</p>'}</div>`;
+  return `${starBar('Earn 1 to 3 each day, plus trophies')}<div class="tree">${SKILLS.map((b) => `<section class="${b.tone}"><h3>${b.name}</h3>${b.nodes.map((k, j) => `<button class="node ${has(k[0]) ? 'own' : canBuy(b, j) ? 'can' : j && !has(b.nodes[j - 1][0]) ? 'locked' : ''}" data-act="node:${k[0]}" aria-pressed="${sel === k[0]}"><span>${ic(k[3])}${has(k[0]) ? `<i>${ic('check')}</i>` : `<em>${skillCost(k[0], j)}${ic('star')}</em>`}</span><small>${k[1]}</small></button>`).join('')}</section>`).join('')}</div>
+  <div class="detail">${n ? `<div><b>${n[1]}</b><p>${n[2]}</p></div>${own ? '<span class="owned">Unlocked</span>' : `<button class="cta sm" data-act="buy:${n[0]}" ${ok ? '' : 'disabled'}>${ok ? `Unlock for ${skillCost(n[0], i)} ${ic('star')}` : i && !has(B.nodes[i - 1][0]) ? `Needs ${B.nodes[i - 1][1]}` : `Need ${skillCost(n[0], i)} stars`}</button>`}` : '<p>Tap a skill to see what it does.</p>'}</div>`;
 }
 const cardOf = (id) => CARDS.find((c) => c.id === id), num = (n) => Math.floor(n).toLocaleString('en');
 function trophyBody() {
   const c = trophyFacts(), total = ACH.reduce((n, a) => n + a.stars, 0), got = ACH.filter((a) => S.ach.includes(a.id)).reduce((n, a) => n + a.stars, 0);
   return `<p class="count"><b>${S.ach.length}</b> of ${ACH.length} trophies<span>${ic('star')}${got} of ${total}</span></p>
-  <h3 class="tier">Pictures</h3><div class="cards">${CARDS.map((k) => { const own = S.ach.includes(k.trophy); return `<button class="pic ${own ? 'own' : ''}" data-act="card:${k.id}" aria-label="See the picture of ${k.name}"><img src="${k.img}" alt="" style="object-position:${k.focus}"><span>${ic(own ? 'check' : 'lock')}${k.name}</span></button>`; }).join('')}</div>
+  <h3 class="tier">Portraits</h3><div class="cards">${CARDS.map((k) => { const own = S.ach.includes(k.trophy); return `<button class="pic ${own ? 'own' : ''}" data-act="card:${k.id}" aria-label="See the portrait of ${k.name}"><img src="${k.img}" alt="" style="object-position:${k.focus}"><span>${ic(own ? 'check' : 'lock')}${k.name}</span></button>`; }).join('')}</div>
   ${Object.keys(STAR_PAY).map((t) => { const l = ACH.filter((a) => a.tier === t); return `<h3 class="tier">${t}<small>${l.filter((a) => S.ach.includes(a.id)).length} of ${l.length} · ${STAR_PAY[t]} ${STAR_PAY[t] > 1 ? 'stars' : 'star'} each</small></h3><ul class="troph">${l.map((a) => { const own = S.ach.includes(a.id), v = !own && a.goal > 1 ? Math.min(a.goal, a.get(c)) : -1; return `<li class="${own ? 'got' : ''}"><span class="medal ${own ? t : ''}">${ic(own ? a.icon : 'lock')}</span><div><b>${a.name}</b><small>${a.text}</small>${v >= 0 ? `<div class="pb"><i style="transform:scaleX(${Math.max(0, v / a.goal).toFixed(3)})"></i></div><small class="of">${num(Math.max(0, v))} of ${num(a.goal)}</small>` : ''}</div><span class="rw">${own ? ic('check') : `+${a.stars}${ic('star')}`}</span></li>`; }).join('')}</ul>`; }).join('')}`;
 }
-function showCard(id) { // the picture can be seen before it is unlocked
-  const k = cardOf(id), a = ACH.find((x) => x.id === k.trophy), own = S.ach.includes(a.id), v = Math.min(a.goal, a.get(trophyFacts()));
-  modal(`<img class="portrait" src="${k.img}" alt="Picture of ${k.name}"><h2>${k.name}</h2><p class="line"><b>${k.perk}</b>, permanently. ${own ? 'This bonus is active.' : `Unlock it with the ${a.name} trophy: ${a.text.split(". ")[0].toLowerCase()}.`}</p>${own ? '' : `<div class="pb"><i style="transform:scaleX(${(v / a.goal).toFixed(3)})"></i></div><p class="line">${num(v)} of ${num(a.goal)} so far</p>`}<button class="cta" data-act="${mode === 'prep' ? 'close' : 'trophies'}">${mode === 'prep' ? 'Close' : 'Back to trophies'}</button>`, 'piccard');
+function showCard(id) { // the portrait can be seen before it is unlocked
+  const k = cardOf(id), a = ACH.find((x) => x.id === k.trophy), own = S.ach.includes(a.id), v = a.get ? Math.min(a.goal, a.get(trophyFacts())) : -1, t = a.text.split('. ')[0];
+  modal(`<img class="portrait" src="${k.img}" alt="Portrait of ${k.name}" style="object-position:${k.focus}"><h2>${k.name}</h2><p class="line"><b>${k.perk}</b>, permanently. ${own ? 'This bonus is active.' : `Unlock it with the ${a.name} trophy: ${t[0].toLowerCase()}${t.slice(1)}.`}</p>${own || v < 0 ? '' : `<div class="pb"><i style="transform:scaleX(${(v / a.goal).toFixed(3)})"></i></div><p class="line">${num(v)} of ${num(a.goal)} so far</p>`}`, 'piccard', mode === 'prep' ? 'close' : 'trophies');
 }
 
 /* ---- Modals ---- */
-function modal(html, cls = '') { $('#modalCard').className = `card ${cls}`; $('#modalCard').innerHTML = html; $('#modal').hidden = false; $('#modalCard').scrollTop = 0; }
+/* Every pop-up keeps an X in its top corner while it scrolls. `x` is what the X does. */
+function modal(html, cls = '', x = 'close') { $('#modalCard').className = `card ${cls}`; $('#modalCard').innerHTML = `<div class="xbar"><button class="x" data-act="${x}" aria-label="Close">${ic('close')}</button></div>${html}`; $('#modal').hidden = false; $('#modalCard').scrollTop = 0; }
 function closeModal() { $('#modal').hidden = true; save(); if (mode === 'open' || mode === 'closing') paused = false; }
-const TRACKS = [['off', 'Off'], ['pop', 'Cafe pop'], ['musical', 'Musical'], ['classical', 'Classical']];
-function settings() { const live = mode === 'open' || mode === 'closing'; modal(`<h2>${live ? 'Paused' : 'Settings'}</h2><h3>Music</h3><div class="seg music">${TRACKS.map(([id, n]) => `<button aria-pressed="${S.music === id}" data-act="music:${id}">${n}</button>`).join('')}</div><label class="vol">Volume<input id="vol" type="range" min="0" max="1" step="0.05" value="${S.vol}"></label><div class="stack">${live ? '<button class="cta" data-act="close">Resume</button>' : ''}<button class="btn" data-act="mute">Sound effects: ${S.mute ? 'off' : 'on'}</button><button class="btn" data-act="trophies">Trophies</button><button class="btn" data-act="help">How to play</button><button class="btn" data-act="exit">Exit to main menu</button><button class="btn danger" data-act="reset">Reset Save</button>${live ? '' : '<button class="cta" data-act="close">Done</button>'}</div>`); }
+const TRACKS = [['off', 'Off'], ['pop', 'Cafe pop', 'Bright and bouncy'], ['musical', 'Musical', 'A swinging show tune'], ['classical', 'Classical', 'Bach and Pachelbel'], ['jazz', 'Malay jazz', 'Clarinet, brushes and a walking bass'], ['rock', 'Rock ballad', 'Slow picking, big guitar chorus']], JUKE_COST = 3500, SONG_COST = 500;
+const canPlay = (id) => id === 'off' || id === 'pop' || (S.jukebox && S.songs.includes(id)), rm = (n) => money(n).replace('.00', '');
+function settings() { const live = mode === 'open' || mode === 'closing'; modal(`<h2>${live ? 'Paused' : 'Settings'}</h2><h3>Music</h3><div class="seg music">${TRACKS.filter(([id]) => canPlay(id)).map(([id, n]) => `<button aria-pressed="${S.music === id}" data-act="music:${id}">${n}</button>`).join('')}</div>${TRACKS.every(([id]) => canPlay(id)) ? '' : mode === 'prep' ? `<button class="btn jk" data-act="shop:music">${ic('note')} ${S.jukebox ? 'Get more songs' : 'Get the jukebox for more music'}</button>` : `<p class="line">${S.jukebox ? 'More songs are' : 'The jukebox is'} sold in the morning, under Upgrades.</p>`}<label class="vol">Volume<input id="vol" type="range" min="0" max="1" step="0.05" value="${S.vol}"></label><div class="stack">${live ? '<button class="cta" data-act="close">Resume</button>' : ''}<button class="btn" data-act="mute">Sound effects: ${S.mute ? 'off' : 'on'}</button><button class="btn" data-act="trophies">Trophies</button><button class="btn" data-act="help">How to play</button><button class="btn" data-act="exit">Exit to main menu</button><button class="btn danger" data-act="reset">Reset Save</button></div>`); }
+/* ---- Bonus slot machine ---- unlocked in Kitchen Craft; one spin on a three-star day.
+ * [chance, multiplier, symbol]. Whatever is left over wins nothing. */
+const SPIN = [[0.05, 5, 'star'], [0.15, 2, 'cup'], [0.35, 1.5, 'cake']], SYM = { star: () => ic('star'), cup: () => th(BY_ID['iced-coffee'].index), cake: () => th(BY_ID['strawberry-cupcake'].index), donut: () => th(BY_ID['sprinkle-donut'].index) };
+let spinT = 0;
+function renderSpin(roll) {
+  const e = $('#spin'), s = D && D.spin; if (!e || !s) return; const faces = roll || s.faces || ['star', 'cup', 'cake'];
+  e.className = `slotm${s.on ? ' on' : ''}${s.done && s.x ? ' win' : ''}`; e.innerHTML = `<b>${ic('slot')} Bonus spin</b><div class="reels">${faces.map((f) => `<span class="f-${f}">${SYM[f]()}</span>`).join('')}</div>${s.done ? `<p>${s.x ? `<b>${s.x}× sales!</b> +${money(s.bonus)} bonus` : 'No match this time. Better luck tomorrow'}</p>` : `<button class="cta" data-act="spin" ${s.on ? 'disabled' : ''}>${s.on ? 'Spinning…' : 'Spin'}</button>`}<small>${SPIN.map(([p, x, f]) => `<span class="f-${f}">${SYM[f]()}</span>${x}× ${Math.round(p * 100)}%`).reverse().join(' ')}</small>`;
+}
+function spin() {
+  const s = D && D.spin; if (!s || s.on || s.done) return; let r = Math.random(), hit = SPIN.find(([p]) => (r -= p) < 0); const K = Object.keys(SYM);
+  if (hit) { s.x = hit[1]; s.faces = [hit[2], hit[2], hit[2]]; s.bonus = round2(D.rev * (s.x - 1)); S.cash = round2(S.cash + s.bonus); S.life.rev = round2(S.life.rev + s.bonus); save(); } // paid straight away, so closing the app cannot lose it
+  else { const a = pick(K); s.faces = [a, a, pick(K.filter((k) => k !== a))]; if (Math.random() < 0.5) s.faces.reverse(); }
+  s.on = true; let n = 0; clearInterval(spinT); const me = D; spinT = setInterval(() => { if (D !== me) return clearInterval(spinT); n++; const fix = n > 22 ? 3 : n > 16 ? 2 : n > 10 ? 1 : 0; if (n % 2) sfx('tap'); if (fix === 3) { clearInterval(spinT); s.on = false; s.done = true; renderSpin(); sfx(s.x ? 'fanfare' : 'sad'); } else renderSpin(s.faces.map((f, i) => (i < fix ? f : pick(K)))); }, 85); renderSpin(s.faces.map(() => pick(K)));
+}
 function showSummary() {
   const top = Object.entries(D.sold).sort((a, b) => b[1] - a[1] || (D.byItem[b[0]] || 0) - (D.byItem[a[0]] || 0)).slice(0, 3), row = (n, v, c = '') => `<tr class="${c}"><th>${n}</th><td>${v}</td></tr>`;
   modal(`<header class="sumhead"><img src="./assets/zatil-face.jpg" alt="" width="64" height="64"><div><small>Day ${S.day - 1} closing report</small><h2>${D.net >= 0 ? (D.walk ? 'A good day' : 'A lovely day') : 'A slow day'}</h2></div></header>
@@ -1559,9 +1661,9 @@ function showSummary() {
   <table class="pnl">${row('Sales', money(D.rev))}${row('Tips', money(D.tips))}${row('Ingredients used', money(-D.cogs))}${row(`Spoilage <small>${D.spoilN} of ${D.unsold} unsold</small>`, money(-D.spoil))}${row('Net profit', money(D.net), `net ${D.net < 0 ? 'neg' : ''}`)}</table>
   ${top.length ? `<h3>Top sellers</h3><ul class="tops">${top.map(([id, n]) => `<li>${th(BY_ID[id].index)}<b>${BY_ID[id].name}</b><span>${n} sold</span></li>`).join('')}</ul>` : ''}
   <div class="earned">${ic('star')}<b>+${D.stars}</b> ${D.stars === 1 ? 'star' : 'stars'} earned<ul class="why"><li class="on">Closed the day</li><li class="${D.clean ? 'on' : ''}">Nobody walked out, 8+ served</li><li class="${D.hit ? 'on' : ''}">Net profit of ${money(D.goal)}</li></ul>${D.awards.length ? `<small>${D.awards.map((a) => ACH.find((x) => x.id === a).name).join(', ')}</small>` : ''}</div>
-  ${D.kept ? `<p class="line">${D.kept} unsold ${D.kept === 1 ? 'portion' : 'portions'} kept fresh for tomorrow.</p>` : ''}<button class="cta" data-act="morning">Next morning</button><button class="btn gap" data-act="menu">Exit to main menu</button>`, 'summary');
+  ${D.spin ? '<div id="spin"></div>' : ''}${D.kept ? `<p class="line">${D.kept} unsold ${D.kept === 1 ? 'portion' : 'portions'} kept fresh for tomorrow.</p>` : ''}<button class="cta" data-act="morning">Next morning</button><button class="btn gap" data-act="menu">Exit to main menu</button>`, 'summary', 'morning');
 }
-const HELP = '<h2>How to play</h2><ol class="help"><li><b>Stock ingredients</b> in the morning, then open the cafe.</li><li>Guests order. Tap an <b>order ticket</b> to prepare it.</li><li>Tap the <b>ingredients in the recipe</b>: 2 for easy dishes, 3 for medium, 4 for hard. No mistakes earns a bigger tip.</li><li>When it has cooked, tap the <b>counter</b> to collect it, then the <b>glowing table</b> to serve.</li><li>Clear dirty tables and drop plates at the <b>dish station</b>.</li><li>Every table fully served grows your <b>combo</b> and tips. A walk-out or a wrong ingredient breaks it.</li><li>Spend <b>stars</b> on dish tiers, skills, worker perks and venues, and <b>cash</b> on machines and renovations.</li></ol><p class="line">Pinch to zoom, drag to look around. On a keyboard: WASD to walk, E to interact, 1 to 8 for ingredients.</p><button class="cta" data-act="close">Got it</button>';
+const HELP = '<h2>How to play</h2><ol class="help"><li><b>Stock ingredients</b> in the morning, then open the cafe.</li><li>Guests order. Tap an <b>order ticket</b> to prepare it.</li><li>Tap the <b>ingredients in the recipe</b>: 2 for easy dishes, 3 for medium, 4 for hard. No mistakes earns a bigger tip.</li><li>When it has cooked, tap the <b>counter</b> to collect it, then the <b>glowing table</b> to serve.</li><li>Clear dirty tables and drop plates at the <b>dish station</b>.</li><li>Every table fully served grows your <b>combo</b> and tips. A walk-out or a wrong ingredient breaks it.</li><li>Spend <b>stars</b> on dish tiers, skills, worker perks and venues, and <b>cash</b> on machines, renovations and music.</li><li>If <b>Aidid</b> shows an <b>Idle</b> sign, tap him. He works again once Zatil is close.</li></ol><p class="line">Pinch to zoom and drag to look around, also in the morning and while preparing. On a keyboard: WASD to walk, E to interact, 1 to 8 for ingredients.</p><button class="cta" data-act="close">Got it</button>';
 
 /* ---- Actions ---- */
 function act(a) {
@@ -1586,29 +1688,36 @@ function act(a) {
     case 'ticket': startPrep(kitchen.find((o) => o.no === +v)); break;
     case 'ing': addIngredient(v); break;
     case 'closePrep': closePrep(); break;
-    case 'music': S.music = v; save(); music.play(v); settings(); break;
+    case 'shop': closeModal(); ui.tab = 'up'; ui.up = v; showSheet(true); renderSheet(true); break;
+    case 'juke': if (mode === 'prep' && !S.jukebox && S.cash >= JUKE_COST) { S.cash = round2(S.cash - JUKE_COST); S.jukebox = true; reveal('Your jukebox is in. Now pick some songs'); } break;
+    case 'song': if (mode === 'prep' && S.jukebox && !S.songs.includes(v) && SONGS[v] && S.cash >= SONG_COST) { S.cash = round2(S.cash - SONG_COST); S.songs.push(v); S.music = v; save(); music.play(v); sfx('fanfare'); toastSmall(`${TRACKS.find((t) => t[0] === v)[1]} added to the jukebox`); renderSheet(); } break;
+    case 'deco': { const x = DECOS.find((q) => q.id === v); if (mode !== 'prep' || !x || S.deco === v) break; if (!S.decos.includes(v)) { if (S.stars < x.stars) break; S.stars -= x.stars; S.decos.push(v); } S.deco = v; reveal(`New look: ${x.name}`); break; }
+    case 'spin': spin(); break;
+    case 'zoom': view.user = v === 'in' ? zoomTo(1.35) : v === 'out' ? zoomTo(1 / 1.35) : 1; if (v === 'fit') view.pu = view.pv = 0; break;
+    case 'music': if (!canPlay(v)) break; S.music = v; save(); music.play(v); $('#modal').hidden ? renderSheet() : settings(); break;
     case 'exit': if (live()) modal('<h2>Leave during service?</h2><p class="line">Today starts again from this morning. Trophies and stars you earned are kept.</p><div class="stack"><button class="cta" data-act="close">Keep serving</button><button class="btn" data-act="menu">Exit to main menu</button></div>'); else toMenu(); break;
     case 'menu': toMenu(); break;
     case 'open': openCafe(); break;
     case 'node': ui.node = v; renderSheet(); $('.detail').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); break;
-    case 'buy': { const b = SKILLS.find((q) => q.nodes.some((n) => n[0] === v)), i = b.nodes.findIndex((n) => n[0] === v); if (canBuy(b, i)) { S.stars--; S.skills.push(v); save(); syncStaff(); sfx('fanfare'); renderSheet(); } break; }
+    case 'buy': { const b = SKILLS.find((q) => q.nodes.some((n) => n[0] === v)), i = b.nodes.findIndex((n) => n[0] === v); if (canBuy(b, i)) { S.stars -= skillCost(v, i); S.skills.push(v); save(); syncStaff(); sfx('fanfare'); renderSheet(); } break; }
     case 'pause': paused = mode === 'open' || mode === 'closing'; settings(); break;
     case 'close': closeModal(); break;
     case 'mute': S.mute = !S.mute; save(); settings(); break;
     case 'card': showCard(v); break;
     case 'help': modal(HELP); break;
-    case 'trophies': modal(`<h2>Trophies</h2>${trophyBody()}<button class="cta" data-act="close">Close</button>`); break;
+    case 'trophies': modal(`<h2>Trophies</h2>${trophyBody()}`); break;
     case 'reset': modal('<h2>Reset your save?</h2><p class="line">This erases your cash, days, skills and trophies on this device. It cannot be undone.</p><div class="stack"><button class="btn danger" data-act="resetYes">Erase everything</button><button class="cta" data-act="close">Keep my cafe</button></div>'); break;
     case 'resetYes': snap = null; try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ } location.reload(); break;
     case 'morning': closeModal(); toPrep(); break;
     case 'peek': showSheet(!document.body.classList.contains('sheet-up')); break;
+    case 'wake': if (loitering()) queueTarget({ kind: 'aidid' }); break;
     case 'go': v === 'counter' ? tapCounter() : queueTarget({ kind: v }); break;
     case 'view': view.user = view.user * view.base > 1.05 ? 1 / view.base : 1; view.pu = view.pv = 0; break;
   }
 }
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) { audio(); act(b.dataset.act); if (mode === 'prep') checkTrophies(); } });
 document.addEventListener('input', (e) => { if (e.target.id === 'search') { ui.q = e.target.value; $('#stockList').innerHTML = stockList(); } if (e.target.id === 'vol') { S.vol = +e.target.value; music.volume(); } });
-function toPrep() { mode = 'prep'; D = null; ui.tab = 'prep'; ui.step = 1; view.user = 1; setBody(); rescue(); renderSheet(true); showSheet(true); if (S.day === 1 && !S.seen) { S.seen = true; save(); modal(HELP); } else if (S.gift) { delete S.gift; save(); modal('<h2>The cafe has grown</h2><p class="line">Dishes now come in three tiers, and your team can learn perks. Here are <b>8 stars</b>, enough to reopen Tier 2 and Tier 3 straight away.</p><button class="cta" data-act="close">Thank you</button>'); } }
+function toPrep() { mode = 'prep'; D = null; ui.tab = 'prep'; ui.step = 1; view.user = 1; view.pu = view.pv = 0; setBody(); rescue(); renderSheet(true); showSheet(true); if (S.day === 1 && !S.seen) { S.seen = true; save(); modal(HELP); } else if (S.gift) { delete S.gift; save(); modal('<h2>The cafe has grown</h2><p class="line">Dishes now come in three tiers, and your team can learn perks. Here are <b>8 stars</b>, enough to reopen Tier 2 and Tier 3 straight away.</p><button class="cta" data-act="close">Thank you</button>'); } }
 
 function refreshCase() { // the glass case shows real items from today's stock
   counterCase.clear(); const src = D && mode !== 'summary' ? D.live : S.pantry, l = MENU.filter((m) => src[m.id] > 0 && m.category === 'Baked').slice(0, 6); l.forEach((m, i) => { const d = makeDish(m.id); d.scale.setScalar(0.62); d.position.set(-0.4 + (i % 3) * 0.4, i < 3 ? 0.03 : 0.34, 0.02); counterCase.add(d); });
@@ -1630,7 +1739,7 @@ function draw(dt, now) { ambience(paused ? 0 : dt, now); updateRings(); updateCa
 /* ---- Start ---- */
 buildPuffs(); buildRings(); buildAtlas(); buildWorld();
 zatil = new Agent(makePerson(LOOKS.zatil), -0.75, -1.75, 3.1); zatil.name = 'Zatil'; zatil.cap = 2; zatil.want = 0.8; zatil.addTray(); syncStaff();
-$('#viewBtn').innerHTML = ic('view'); $('#goCounterI').innerHTML = ic('tray'); $('#goSinkI').innerHTML = ic('plate');
+$('#viewBtn').innerHTML = $('#zFit').innerHTML = ic('view'); $('#zIn').innerHTML = ic('plus'); $('#zOut').innerHTML = ic('minus'); $('#sheetX').innerHTML = ic('close'); $('#goCounterI').innerHTML = ic('tray'); $('#goSinkI').innerHTML = ic('plate');
 setBody(); updateCamera(0, true); renderer.compile(scene, camera);
 addEventListener('resize', layout); addEventListener('orientationchange', () => setTimeout(layout, 250));
 function enterLabel() { $('#enterBtn').textContent = S.day > 1 ? `Continue Day ${S.day}` : 'Enter the cafe'; }
@@ -1638,4 +1747,4 @@ function enterLabel() { $('#enterBtn').textContent = S.day > 1 ? `Continue Day $
   $('#enterBtn').disabled = false; enterLabel();
 }
 requestAnimationFrame(frame);
-if (DEV) window.BBZ = { get S() { return S; }, get D() { return D; }, get mode() { return mode; }, get zatil() { return zatil; }, get kitchen() { return kitchen; }, get parties() { return parties; }, get prep() { return prep; }, startPrep, addIngredient, todo, music, get tasks() { return tasks; }, get task() { return task; }, set paused(v) { paused = v; }, TABLES, agents, staff, buildWorld, LEVELS, VENUES, MACHINES, act, queueTarget, checkTrophies, ACH, simulate, draw, save, syncStaff, renderSheet, findPath, blocked, renderer, view, toScreen };
+if (DEV) window.BBZ = { get S() { return S; }, get D() { return D; }, get mode() { return mode; }, get zatil() { return zatil; }, get kitchen() { return kitchen; }, get parties() { return parties; }, get prep() { return prep; }, startPrep, addIngredient, todo, music, get tasks() { return tasks; }, get task() { return task; }, set paused(v) { paused = v; }, TABLES, agents, staff, buildWorld, LEVELS, VENUES, MACHINES, act, queueTarget, checkTrophies, ACH, simulate, draw, save, cats, spawnParty, pay, spin, renderSpin, SPIN, get TINT() { return TINT; }, syncStaff, renderSheet, findPath, blocked, renderer, view, toScreen };

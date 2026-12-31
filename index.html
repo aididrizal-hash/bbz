@@ -18,6 +18,7 @@
 <link rel="modulepreload" href="./menuData.js">
 <link rel="modulepreload" href="./upgrades.js">
 <link rel="modulepreload" href="./trophies.js">
+<link rel="modulepreload" href="./decor.js">
 <link rel="modulepreload" href="./openerItems.js">
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js" crossorigin>
 </head>
@@ -26,6 +27,7 @@
 <canvas id="scene" aria-label="3D view of the cafe"></canvas>
 <div id="tags"></div>
 <div id="bubbles"></div>
+<div id="alerts"></div>
 <div id="floats" aria-hidden="true"></div>
 
 <header id="hud" hidden>
@@ -41,6 +43,8 @@
 <section id="prep" hidden aria-label="Prepare the order"></section>
 <button id="reopen" class="cta" data-act="peek" hidden>Open morning menu</button>
 
+<div id="zoom" role="group" aria-label="Camera"><button id="zIn" data-act="zoom:in" aria-label="Zoom in"></button><button id="zOut" data-act="zoom:out" aria-label="Zoom out"></button><button id="zFit" data-act="zoom:fit" aria-label="Show the whole cafe"></button></div>
+
 <nav id="dock" hidden aria-label="Service controls">
   <button id="goCounter" data-act="go:counter"><span id="goCounterI"></span>Counter<b id="readyNo"></b></button>
   <div class="tray"><img src="./assets/zatil-face.jpg" alt="Zatil" width="52" height="52"><div id="traySlots" aria-label="Tray"></div></div>
@@ -50,6 +54,7 @@
 
 <section id="sheet" aria-label="Morning prep" inert>
   <button id="grab" data-act="peek" aria-label="Hide the morning menu"></button>
+  <button id="sheetX" class="x" data-act="peek" aria-label="Close the morning menu"></button>
   <div id="tabs" role="tablist">
     <button role="tab" data-act="tab:prep">Menu</button>
     <button role="tab" data-act="tab:skills">Team<i id="skillDot" hidden></i></button>

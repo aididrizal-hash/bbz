@@ -1,9 +1,9 @@
 /* Offline support. Serves from cache first and refreshes the game's own files in the
  * background, so a redeploy shows up on the next launch. Bump VERSION to force a clean cache. */
-const VERSION = 'bbz-v7';
+const VERSION = 'bbz-v8';
 const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js';
-const CORE = ['./', './styles.css', './menuData.js', './upgrades.js', './trophies.js', './opener.js', './openerItems.js', './install.js', './game.js', './manifest.json',
-  './assets/logo.png', './assets/drip.png', './assets/zatil.jpg', './assets/zatil-face.jpg',
+const CORE = ['./', './styles.css', './menuData.js', './upgrades.js', './trophies.js', './decor.js', './opener.js', './openerItems.js', './install.js', './game.js', './manifest.json',
+  './assets/logo.png', './assets/drip.png', './assets/zatil.jpg', './assets/zatil-face.jpg', './assets/aidid.jpg', './assets/aidid-zatil.jpg',
   './assets/icon-180.png', './assets/icon-192.png', './assets/icon-512.png', './assets/icon-maskable-512.png'];
 
 self.addEventListener('install', (e) => {

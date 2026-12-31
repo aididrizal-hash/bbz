@@ -1,10 +1,10 @@
-/* Baked by Zatil: trophies and picture cards. Pure data, easy to extend.
+/* Baked by Zatil: trophies and portraits. Pure data, easy to extend.
  *
  * TROPHIES  goal + get: awarded by itself once get(c) reaches goal, and shown as a progress bar.
  *           Trophies without them are awarded from game.js at the right moment.
  *           `c` offers: life(k) all-time total, today(k) this shift, days, S (the save), perks,
  *           staff, machines(grade), kinds, and closed (true once the day's results are in).
- * CARDS     a picture that belongs to a trophy, with a tiny permanent bonus. fx is any dish bonus
+ * CARDS     a portrait that belongs to a trophy, with a tiny permanent bonus. fx is any dish bonus
  *           used by the machines: tips, price, cook (faster), save (ingredients), fresh.
  */
 export const STAR_PAY = { Easy: 1, Medium: 2, Hard: 5 };
@@ -33,7 +33,7 @@ const LIST = {
     ['soldout', 'Sold Out Sign', 'Sell out 5 menu items in one day', 'tag'],
     ['zero', 'Zero Waste Baker', 'Stock 10 or more different items and close with no spoilage', 'bean'],
     ['half', 'Half-Menu Curator', 'Serve 30 of the 60 items', 'clock', 30, (c) => Object.keys(c.S.served).length],
-    ['portrait', 'Picture Perfect', 'Prepare 100 dishes without a mistake. Unlocks Zatil\'s picture', 'heart', 100, (c) => c.life('perfect')],
+    ['portrait', 'Picture Perfect', 'Prepare 100 dishes without a mistake. Unlocks Zatil\'s portrait', 'heart', 100, (c) => c.life('perfect')],
     ['combo15', 'On a Roll', 'Reach a combo of 15', 'bolt', 15, (c) => c.today('bestCombo')],
     ['guests500', 'Local Favourite', 'Serve 500 guests altogether', 'flower', 500, (c) => c.life('served')],
     ['tips2000', 'Generous Crowd', 'Earn RM 2,000 in tips altogether', 'heart', 2000, (c) => c.life('tips')],
@@ -41,7 +41,7 @@ const LIST = {
     ['clean5', 'Five Smiles', 'Close 5 days in a row with 8+ served and no walk-outs', 'seal', 5, (c) => c.life('bestStreak')],
     ['net2000', 'Big Day', 'Make RM 2,000 net profit in one day', 'tag', 2000, (c) => c.S.best],
     ['bus200', 'Sparkling Floor', 'Clear 200 dirty table sets', 'seal', 200, (c) => c.S.bused],
-    ['team5', 'Full Crew', 'Hire all 5 workers', 'p118', 5, (c) => c.staff],
+    ['team5', 'Full Crew', 'Hire all 5 workers. Unlocks Aidid\'s portrait', 'p118', 5, (c) => c.staff],
     ['perk5', 'Training Day', 'Unlock 5 worker perks', 'bolt', 5, (c) => c.perks],
     ['machine5', 'Gadget Lover', 'Own 5 different machines', 'gear', 5, (c) => c.machines(1)],
     ['epic3', 'Going Epic', 'Own 3 machines of Epic grade or better', 'gear', 3, (c) => c.machines(2)],
@@ -50,7 +50,7 @@ const LIST = {
   ],
   Hard: [
     ['sixty', "Zatil's Signature 60", 'Serve all 60 items', 'heart', 60, (c) => Object.keys(c.S.served).length],
-    ['dream', 'Dream Team Shift', 'Hire all 5 staff and serve 35+ guests in a single day', 'bolt'],
+    ['dream', 'Dream Team Shift', 'Hire all 5 staff and serve 35+ guests in a single day. Unlocks the Aidid & Zatil portrait', 'bolt'],
     ['full', 'Full House Frenzy', 'Stock all 60 items at once and finish with RM 1,000+ net profit', 'flower'],
     ['combo25', 'Unbreakable', 'Reach a combo of 25', 'bolt', 25, (c) => c.today('bestCombo')],
     ['perfect1000', 'Masterclass', 'Prepare 1,000 dishes without a mistake', 'check', 1000, (c) => c.life('perfect')],
@@ -68,7 +68,9 @@ const LIST = {
 };
 export const TROPHIES = Object.entries(LIST).flatMap(([tier, l]) => l.map(([id, name, text, icon, goal, get]) => ({ id, tier, name, text, icon, goal, get, stars: STAR_PAY[tier] })));
 
-/* To add a picture: save the file in assets, add a line here, and add the file to CORE in sw.js. */
+/* To add a portrait: save the file in assets, add a line here, and add the file to CORE in sw.js. */
 export const CARDS = [
   { id: 'zatil', name: 'Zatil', img: './assets/zatil.jpg', focus: '50% 14%', trophy: 'portrait', perk: '+2% tips on every order', fx: 'tips', v: 0.02 },
+  { id: 'aidid', name: 'Aidid', img: './assets/aidid.jpg', focus: '50% 22%', trophy: 'team5', perk: 'Every dish cooks 3% faster', fx: 'cook', v: 0.03 },
+  { id: 'pair', name: 'Aidid & Zatil', img: './assets/aidid-zatil.jpg', focus: '50% 38%', trophy: 'dream', perk: '+1% selling price on every dish', fx: 'price', v: 0.01 },
 ];
